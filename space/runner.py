@@ -94,6 +94,25 @@ def safe_name(name):
     return re.sub(r'[\\/:*?"<>|]', '', ' '.join(name.split()))
 
 
+def suggest(text, names, chosen=(), limit=6):
+    """Up to *limit* names matching *text*: name starts, then word starts, then anywhere."""
+    q = ' '.join(text.lower().split())
+    if not q:
+        return []
+    ranked = []
+    for n in names:
+        if n in chosen:
+            continue
+        low = n.lower()
+        if low.startswith(q):
+            ranked.append((0, n))
+        elif f' {q}' in f' {low}':
+            ranked.append((1, n))
+        elif q in low:
+            ranked.append((2, n))
+    return [n for _, n in sorted(ranked)[:limit]]
+
+
 def missing(e, wilayah):
     """What still has to be filled in before the map can run; [] when ready."""
     out = []

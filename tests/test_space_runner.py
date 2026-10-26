@@ -30,6 +30,15 @@ def test_title_and_version():
     assert runner.safe_name('a/b: c?') == 'ab c'
 
 
+def test_suggest():
+    names = ['Kota Sorong', 'Sorong', 'Sorong Selatan', 'Manokwari', 'Manokwari Selatan', 'Teluk Bintuni']
+    assert runner.suggest('soR', names) == ['Sorong', 'Sorong Selatan', 'Kota Sorong']
+    assert runner.suggest('selatan', names, chosen=['Sorong Selatan']) == ['Manokwari Selatan']
+    assert runner.suggest('in', names) == ['Teluk Bintuni']
+    assert runner.suggest('  ', names) == []
+    assert len(runner.suggest('a', names * 2)) == 6
+
+
 def test_missing():
     assert runner.missing(entry(), ['Papua Barat']) == []
     assert runner.missing(entry(), []) == ['wilayah']

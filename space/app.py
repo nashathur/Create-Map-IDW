@@ -29,6 +29,17 @@ from Main.utils import number_to_bulan
 
 import runner
 
+# Free accounts host Gradio Spaces only on ZeroGPU hardware, which refuses to
+# start without one @spaces.GPU function; the maps never use it (CPU only).
+try:
+    import spaces
+
+    @spaces.GPU(duration=1)
+    def _zerogpu_startup_check():
+        pass
+except ImportError:              # local runs: the package is only on the Space
+    pass
+
 WORK = os.path.join(tempfile.gettempdir(), 'peta_space')
 os.makedirs(WORK, exist_ok=True)
 if os.environ.get('SPACE_SKIP_LOG'):            # local testing: no commit to execution_log.csv
@@ -81,7 +92,7 @@ AUTO_FIELDS = ('code', 'skala', 'file', 'kolom', 'file_pembanding', 'kolom_pemba
                'role', 'version_day')
 
 CSS = """
-:root { --violet:#7c5cff; --aqua:#13a8a8; --magenta:#c2389a; --yellow:#c99a06; --orange:#e06c1f; }
+:root { --violet:#7c5cff; --aqua:#0e8585; --magenta:#c2389a; --yellow:#a67c00; --orange:#e06c1f; }
 .card { background: var(--background-fill-secondary) !important; border-radius: .75rem; padding: .75rem 1rem !important; }
 .card h3 { margin: 0 0 .25rem; font-size: 1.05rem; }
 .count { color: var(--body-text-color-subdued); font-weight: 400; font-size: .85rem; margin-left: .5em; }
@@ -98,10 +109,12 @@ CSS = """
 .bar { position: relative; height: 22px; border-radius: .35rem; background: var(--block-background-fill);
        border: 1px solid var(--border-color-primary); overflow: hidden; flex: 1; min-width: 10ch; }
 .bar > i { position: absolute; inset: 0 auto 0 0; }
-.bar > span { position: relative; padding: 0 .5em; font-size: .78rem; line-height: 22px; white-space: nowrap; }
+.bar > span { position: relative; display: block; padding: 0 .5em; font-size: .78rem; line-height: 22px;
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .f-run { background: #3b82f655; } .f-done { background: #1f9d5555; } .f-fail { background: #dc262655; }
-.thumb { width: 5.5rem; height: 3.6rem; object-fit: cover; border-radius: .3rem; display: block;
-         background: var(--block-background-fill); }
+.thumb { width: 5.5rem; height: 3.6rem; object-fit: contain; border-radius: .3rem; display: block;
+         background: var(--block-background-fill); border: 1px solid var(--border-color-primary);
+         box-sizing: border-box; }
 .err { color: #dc2626; font-size: .85rem; }
 .grp { border-top: 1px solid var(--border-color-primary); padding-top: .4rem !important; margin-top: .3rem; }
 .grp-title { font-size: .82rem; font-weight: 500; margin: 0; }
@@ -115,7 +128,53 @@ CSS = """
 .tick { flex: 0 0 2.2rem !important; min-width: 0 !important; width: 2.2rem !important; padding: 0 !important;
         background: none !important; border: 0 !important; }
 .tick span { display: none; }
+.tag-auto [data-testid="block-info"]::after, .tag-ubah [data-testid="block-info"]::after {
+    margin-left: .45em; border-radius: 1em; padding: 0 .5em; font-size: .7rem; font-weight: 500; }
+.tag-auto [data-testid="block-info"]::after { content: 'otomatis'; background: #13a8a822; color: #13a8a8; }
+.tag-ubah [data-testid="block-info"]::after { content: 'diubah'; background: #d9770622; color: #d97706; }
+.sugg { gap: .3rem !important; margin-top: -.25rem; }
+.sugg > button { flex: 0 0 auto !important; min-width: 0 !important; }
+@media (max-width: 40rem) {       /* phone: summary on its own line, buttons below */
+  .hrow { flex-wrap: wrap !important; }
+  .hrow > .block { flex: 1 1 100% !important; min-width: 0 !important; }
+  .maprow { flex-wrap: wrap; }
+  .maprow .t { min-width: 0; flex: 1 1 12ch; }
+  .maprow .bar { flex: 1 1 100%; }
+}
+#up-pill[hidden] { display: none; }
+#filedrop .wrap:has(> .uploading) { visibility: hidden; }     /* replaced by #up-pill */
 """
+
+# Upload row in place of Gradio's English 'Uploading n files...': Gradio shows
+# .uploading while a batch is sent and checked, adds .progress to its wrapper
+# while bytes flow, and keeps the percent in --upload-progress-width
+UPLOAD_PILL = ('<div id="up-pill" class="maprow rowbox" hidden><span class="t"></span>'
+               '<div class="bar"><i class="f-run"></i><span class="n"></span></div></div>')
+UPLOAD_JS = """<script>
+let upSeen = false;
+setInterval(() => {
+  const pill = document.getElementById('up-pill');
+  if (!pill) return;
+  const up = document.querySelector('#filedrop .uploading');
+  pill.hidden = !up;
+  if (!up) { upSeen = false; return; }
+  const flowing = !!up.closest('.wrap.progress');
+  upSeen = upSeen || flowing;
+  let pct = 0, text = 'Mengunggah…';
+  if (flowing) {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--upload-progress-width');
+    pct = Math.min(100, Math.round(parseFloat(v) || 0));
+    text = 'Mengunggah ' + pct + '%';
+  } else if (upSeen) {
+    pct = 100; text = 'Memeriksa file…';
+  }
+  pill.querySelector('.n').textContent = text;
+  pill.querySelector('i').style.width = pct + '%';
+  const n = (up.textContent.match(/\\d+/) || ['1'])[0];
+  const name = up.parentElement.querySelector('.file-name')?.textContent.trim();
+  pill.querySelector('.t').textContent = n === '1' && name ? name : n + ' file';
+}, 200);
+</script>"""
 
 
 def esc(s):
@@ -303,7 +362,8 @@ def map_status(e, S):
 
 
 def tag(e, field):
-    return 'diubah' if e.get(field) != e['auto'].get(field) else 'otomatis'
+    """CSS class that draws the 'otomatis' / 'diubah' tag after a field's label."""
+    return 'tag-ubah' if e.get(field) != e['auto'].get(field) else 'tag-auto'
 
 
 def columns_of(S, name):
@@ -327,17 +387,27 @@ def on_tingkat(t, S, wv, dv, hv):
     if t != S['tingkat']:
         S['tingkat'], S['wilayah'] = t, []
         invalidate_done(S)
-    return S, gr.update(choices=WILAYAH[t], value=None), wv + 1, dv + 1, hv + 1
+    return S, gr.update(value=''), wv + 1, dv + 1, hv + 1
 
 
 def on_pick(name, S, wv, dv, hv):
     if any_running(S):
         gr.Warning('Tunggu sampai proses selesai')
-        return S, gr.update(value=None), wv, dv, hv
+        return S, gr.update(), wv, dv, hv
     if name and name not in S['wilayah']:
         S['wilayah'].append(name)
         invalidate_done(S)
-    return S, gr.update(value=None), wv + 1, dv + 1, hv + 1
+    return S, gr.update(value=''), wv + 1, dv + 1, hv + 1
+
+
+def on_search_enter(text, S, wv, dv, hv):
+    """Enter in the search box takes the top suggestion."""
+    top = runner.suggest(text or '', WILAYAH[S['tingkat']], S['wilayah'], limit=1)
+    if not top:
+        if (text or '').strip():
+            gr.Warning('Tidak ada wilayah yang cocok')
+        return S, gr.update(), wv, dv, hv
+    return on_pick(top[0], S, wv, dv, hv)
 
 
 # ---------------------------------------------------------------------------
@@ -500,7 +570,8 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
     with gr.Column(elem_classes='card'):
         gr.HTML('<h3>1. File data</h3>')
         up = gr.File(file_count='multiple', file_types=['.csv', '.xls', '.xlsx'],
-                     label='Unggah file (CSV, XLS, XLSX)')
+                     label='Unggah file (CSV, XLS, XLSX)', elem_id='filedrop')
+        gr.HTML(UPLOAD_PILL)
         files_box = gr.HTML(files_html(new_state()))
 
     with gr.Column(elem_classes='card'):
@@ -542,8 +613,19 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
                         return st, w + 1, d + 1, h + 1
                     b.click(drop, [S, wv, dv, hv], [S, wv, dv, hv])
 
-        pick = gr.Dropdown(choices=WILAYAH['Provinsi'], value=None, filterable=True,
-                           label='Cari wilayah', allow_custom_value=False)
+        pick = gr.Textbox(label='Cari wilayah', max_lines=1,
+                          placeholder='Ketik nama wilayah, Enter memilih saran teratas')
+
+        @gr.render(inputs=[pick, S], triggers=[pick.change, wv.change])
+        def saran(text, state):
+            names = runner.suggest(text or '', WILAYAH[state['tingkat']], state['wilayah'])
+            if text and text.strip() and not names:
+                gr.HTML('<div class="muted">Tidak ada wilayah yang cocok</div>')
+            with gr.Row(elem_classes='chips sugg'):
+                for name in names:
+                    b = gr.Button(name, size='sm', scale=0, variant='secondary')
+                    b.click(lambda st, w, d, h, name=name: on_pick(name, st, w, d, h),
+                            [S, wv, dv, hv], [S, pick, wv, dv, hv])
 
     with gr.Column(elem_classes='card'):
         @gr.render(inputs=[S], triggers=[hv.change, demo.load])
@@ -558,7 +640,8 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
                 s = e['status']['state']
                 with gr.Row(elem_classes='rowbox hrow'):
                     thumb = (f'<a href="{file_url(e["full"])}" target="_blank">'
-                             f'<img class="thumb" src="{file_url(e["thumb"])}"></a>'
+                             f'<img class="thumb" src="{file_url(e["thumb"])}" '
+                             f'alt="{esc(runner.title(e))}"></a>'
                              if e.get('thumb') else '<div class="thumb"></div>')
                     gr.HTML(f'<div class="maprow">{thumb}{badge(e["code"])}'
                             f'<span class="t">{esc(runner.title(e))}</span>{bar_html(e)}</div>',
@@ -579,7 +662,8 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
                         return st, h + 1, r + 1
                     b.click(one, [S, hv, rt], [S, hv, rt])
                     gr.DownloadButton('Unduh', value=e.get('download'), size='sm', scale=0,
-                                      min_width=90, interactive=s == 'done' and not busy)
+                                      min_width=90, interactive=s == 'done' and not busy,
+                                      visible=s != 'fail')
             with gr.Row(elem_classes='fields'):
                 label = ('Sedang memproses…' if busy else
                          'Proses ulang semua' if any(e['status']['state'] in ('done', 'fail')
@@ -630,12 +714,12 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
 
         gr.HTML('<p class="grp-title">Peta</p>', elem_classes='grp')
         with gr.Row(elem_classes='fields'):
-            jenis = gr.Dropdown(JENIS_CHOICES, value=code, label=f'Jenis · {tag(e, "code")}',
+            jenis = gr.Dropdown(JENIS_CHOICES, value=code, label='Jenis', elem_classes=tag(e, 'code'),
                                 scale=0, min_width=190, interactive=on)
             jenis.input(edit(uid, lambda e, S, v: set_code(e, S, v)), *io(jenis))
             fixed = code in ('SPI', 'HTH', 'NOR')
             skala = gr.Dropdown(['Bulanan', 'Dasarian'], value=e['skala'],
-                                label=f'Skala · {tag(e, "skala")}', scale=0, min_width=110,
+                                label='Skala', elem_classes=tag(e, 'skala'), scale=0, min_width=110,
                                 interactive=on and not fixed)
             skala.input(edit(uid, lambda e, S, v: e.update(skala=v)), *io(skala))
             if code == 'VER':
@@ -649,39 +733,39 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
                 role = ROLE_OF[code]
                 names = [f['name'] for f in files_of(state, role)]
                 fl = gr.Dropdown(names, value=e.get('file') if e.get('file') in names else None,
-                                 label=f'File · {tag(e, "file")}', scale=0, min_width=330,
+                                 label='File', elem_classes=tag(e, 'file'), scale=0, min_width=330,
                                  interactive=on)
                 fl.input(edit(uid, lambda e, S, v: set_file(e, S, v)), *io(fl))
                 kl = gr.Dropdown(columns_of(state, e.get('file')), value=e.get('kolom') or '',
-                                 label=f'Kolom · {tag(e, "kolom")}', scale=0, min_width=110,
+                                 label='Kolom', elem_classes=tag(e, 'kolom'), scale=0, min_width=110,
                                  interactive=on)
                 kl.input(edit(uid, lambda e, S, v: e.update(kolom=v or None)), *io(kl))
             if code in ('VER', 'BIAS'):
                 with gr.Row(elem_classes='fields'):
                     anames = [f['name'] for f in files_of(state, 'analisis')]
                     fp = gr.Dropdown(anames, value=e.get('file_pembanding') if e.get('file_pembanding') in anames else None,
-                                     label=f'File pembanding (analisis) · {tag(e, "file_pembanding")}',
+                                     label='File pembanding (analisis)', elem_classes=tag(e, 'file_pembanding'),
                                      scale=0, min_width=330, interactive=on)
                     fp.input(edit(uid, lambda e, S, v: e.update(file_pembanding=v, kolom_pembanding=None)), *io(fp))
                     kp = gr.Dropdown(columns_of(state, e.get('file_pembanding')),
                                      value=e.get('kolom_pembanding') or '',
-                                     label=f'Kolom · {tag(e, "kolom_pembanding")}', scale=0,
+                                     label='Kolom', elem_classes=tag(e, 'kolom_pembanding'), scale=0,
                                      min_width=110, interactive=on)
                     kp.input(edit(uid, lambda e, S, v: e.update(kolom_pembanding=v or None)), *io(kp))
 
         def period(prefix, title):
             gr.HTML(f'<p class="grp-title">{title}</p>', elem_classes='grp')
             with gr.Row(elem_classes='fields'):
-                y = gr.Number(value=e.get(f'year{prefix}'), precision=0, label=f'Tahun · {tag(e, "year" + prefix)}',
-                              scale=0, min_width=90, interactive=on)
+                y = gr.Number(value=e.get(f'year{prefix}'), precision=0, label='Tahun', elem_classes=tag(e, 'year' + prefix),
+                              scale=0, min_width=125, interactive=on)
                 for ev in (y.blur, y.submit):
                     ev(edit(uid, lambda e, S, v, k='year' + prefix: e.update({k: int(v) if v else None})), *io(y))
-                m = gr.Dropdown(BULAN, value=e.get(f'month{prefix}'), label=f'Bulan · {tag(e, "month" + prefix)}',
+                m = gr.Dropdown(BULAN, value=e.get(f'month{prefix}'), label='Bulan', elem_classes=tag(e, 'month' + prefix),
                                 scale=0, min_width=120, interactive=on)
                 m.input(edit(uid, lambda e, S, v, k='month' + prefix: e.update({k: v})), *io(m))
                 if prefix or e['skala'] == 'Dasarian':
                     d = gr.Dropdown(DASARIAN, value=e.get(f'dasarian{prefix}'),
-                                    label=f'Dasarian · {tag(e, "dasarian" + prefix)}',
+                                    label='Dasarian', elem_classes=tag(e, 'dasarian' + prefix),
                                     scale=0, min_width=90, interactive=on)
                     d.input(edit(uid, lambda e, S, v, k='dasarian' + prefix: e.update({k: v})), *io(d))
 
@@ -737,7 +821,7 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
     up.change(on_upload, [up, S, dv, hv], [S, files_box, dv, hv, add_src])
     add_btn.click(on_add, [add_src, S, dv, hv], [S, dv, hv])
     tingkat.input(on_tingkat, [tingkat, S, wv, dv, hv], [S, pick, wv, dv, hv])
-    pick.input(on_pick, [pick, S, wv, dv, hv], [S, pick, wv, dv, hv])
+    pick.submit(on_search_enter, [pick, S, wv, dv, hv], [S, pick, wv, dv, hv])
     rt.change(run_batch, [S, hv, dv], [S, hv, dv], concurrency_limit=1, concurrency_id='peta',
               show_progress='hidden')
 
@@ -745,4 +829,4 @@ with gr.Blocks(title='Peta IDW BMKG', delete_cache=(3600, 3600)) as demo:
 demo.queue(default_concurrency_limit=None)
 
 if __name__ == '__main__':
-    demo.launch(css=CSS, allowed_paths=[WORK])
+    demo.launch(css=CSS, head=UPLOAD_JS, allowed_paths=[WORK])

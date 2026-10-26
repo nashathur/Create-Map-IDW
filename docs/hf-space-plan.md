@@ -1,6 +1,12 @@
 # Plan: Hugging Face Space (Gradio) for Create-Map-IDW
 
-Status (2026-10-26): steps 1-3 built. `Main/` changes are in PR nashathur/Create-Map-IDW#48; the Space files live in `space/` (`app.py`, `runner.py`, `README.md`, `requirements.txt`) and passed a local end-to-end run on the sample files (Gradio 6.30, conda env `work`). Left: merge, tag `v1.1`, create the Space, push `space/` to it, set the secrets, step 4. This file is the full handoff for a fresh session: read it, then `## Handoff` at the end.
+Status (2026-10-26): steps 1-3 built. PR nashathur/Create-Map-IDW#48 is merged and tagged `v1.1`; the Space files live in `space/` (`app.py`, `runner.py`, `README.md`, `requirements.txt`) and passed a local end-to-end run on the sample files (Gradio 6.30, conda env `work`). This file is the full handoff for a fresh session: read it, then `## Handoff` at the end.
+
+**Waiting until 2026-11-25.** Gradio Spaces now need PRO, except up to 2 ZeroGPU Spaces on free accounts at least 30 days old; HF account `thursinaahsan` was made 2026-10-26, so creating the Space returned 402. `space/` is already set up for ZeroGPU: a no-op `@spaces.GPU` function in `app.py` and `python_version: "3.12"` in `README.md` (not yet tried on a Space). On or after 25 November, using the hf CLI in the `work` env (already logged in; to log in again, run `hf auth login` in an interactive terminal tab, since `conda run` takes no input):
+1. `hf repos create thursinaahsan/peta-idw --type space --sdk gradio --public --flavor zero-a10g`
+2. `hf upload thursinaahsan/peta-idw space . --repo-type space --exclude "__pycache__/*"`
+3. The user sets the secrets `GEMINI_API_KEY` and `GITHUB_TOKEN`.
+4. `hf spaces logs thursinaahsan/peta-idw` until it runs, then step 4.
 
 ## Goal
 
@@ -163,7 +169,21 @@ When two files would get the same name, append the version: `... 2026 (versi 21 
 - `space/app.py`: the four cards. Session state is one dict `S` (files, maps, tingkat, wilayah, zip); redraws are driven by counter states `dv` (Daftar), `hv` (Hasil), `wv` (chips); `rt` starts a run. `run_batch` runs each map in a thread and yields every 0.5 s; `concurrency_limit=1, concurrency_id='peta'`. Env `SPACE_SKIP_LOG=1` turns off GitHub logging for local runs.
 - Local run: `.claude/launch.json` (not committed) starts it with PYTHONPATH set to the repo root. The Browser pane cannot pick files; tests copied samples into `%TEMP%\peta_space\samples` and uploaded them from JS via `/gradio_api/file=`.
 - Package fixes found on the way: `load_hth` now sniffs the CSV separator (real HTH files use `;`); SPI counts put -2,0 / -1,5 / -1,0 in the drier class; the HTH spatial join drops input PROVINSI/KABUPATEN columns; Gemini kabupaten text must name every category range.
-- Known gaps against the page design: Enter in the wilayah search does not take the top suggestion and the list is not capped at 6 (Gradio 6 dropdown); "otomatis/diubah" tags are plain label text, not coloured; upload progress is Gradio's own, not a pill.
+- The three earlier gaps are closed (session 3):
+  - The wilayah search is a Textbox. `runner.suggest` shows up to 6 matches as buttons, and Enter takes the top one. Textbox `.input` never reached the server in Gradio 6.30, so the suggestions render on `.change`.
+  - Tags are CSS `::after` labels from `elem_classes` `tag-auto` / `tag-ubah`.
+  - The upload pill `#up-pill` is driven by `UPLOAD_JS` from Gradio's `.uploading` element and `--upload-progress-width`.
+- From the Codex polish list, also done:
+  - a phone layout for the Hasil rows;
+  - thumbnails use `contain` and have alt text;
+  - failed rows hide Unduh;
+  - long status text in the bar ends in an ellipsis;
+  - darker aqua and yellow badges.
+- Codex suggestions left undone:
+  - planned field sizes and 26 px dropdowns;
+  - a segmented Tingkat control;
+  - status pill colours taken from theme variables;
+  - render keys.
 
 ### What step 1 built (all uncommitted on branch `claude/doc-narration-table`)
 
