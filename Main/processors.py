@@ -10,15 +10,14 @@ import pandas as pd
 import geopandas as gpd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-import rasterio.plot
 
 from .config import cfg, CACHE_DIR
-from .static import get_basemap, get_hgt_data, redownload, clip_to_main
+from .static import get_basemap, redownload, clip_to_main
 from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
-from .map_creation import create_map
+from .map_creation import create_map, _show_hgt
 from .status import update as status_update
 from .map_creation import create_map, create_scatter_map
 
@@ -515,8 +514,7 @@ def bias_map():
             status_update("Saving bias map")
             return
         status_update("Loading ocean depth layer")
-        hgt_data = get_hgt_data()
-        rasterio.plot.show(hgt_data['data'], ax=ax, extent=hgt_data['extent'], cmap='Blues_r')
+        _show_hgt(ax)
         status_update("Ocean depth layer loaded")
         status_update("Saving bias map")
 

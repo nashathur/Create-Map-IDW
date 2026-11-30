@@ -111,3 +111,36 @@ def test_clip_to_main_raster_matches_rio_clip():
     far = {'shp_main': gpd.GeoDataFrame(geometry=[box(10, 10, 11, 11)], crs='EPSG:4326')}
     with pytest.raises(NoDataInBounds):
         _clip_to_main(_grid(rng.random((61, 81))), far)
+
+
+def test_show_hgt_crop_renders_same_pixels(monkeypatch):
+    import io
+    import numpy as np
+    import rasterio.plot
+    from PIL import Image
+    import Main.map_creation as M
+
+    rng = np.random.default_rng(3)
+    data = (rng.random((300, 500)) * 6000 - 5000).astype(np.int16)
+    data[0, 0] = -32768  # nodata value counts in the colour range, as in hgt1.tif
+    hgt = {'data': data, 'extent': (100.0, 150.0, -20.0, 10.0)}
+    monkeypatch.setattr(M, 'get_hgt_data', lambda: hgt)
+
+    def render(crop, xlim, ylim):
+        fig, ax = plt.subplots(figsize=(4, 4))
+        ax.set_xlim(*xlim)
+        ax.set_ylim(*ylim)
+        ax.set_aspect('equal', 'box')
+        if crop:
+            M._show_hgt(ax)
+        else:
+            rasterio.plot.show(data, ax=ax, extent=hgt['extent'], cmap='Blues_r')
+        buf = io.BytesIO()
+        fig.savefig(buf, format='png', dpi=150, transparent=True, bbox_inches='tight')
+        plt.close(fig)
+        return np.asarray(Image.open(buf))
+
+    for xlim, ylim in (((120.3, 127.9), (-6.1, 1.7)),   # inside
+                       ((97.0, 104.0), (-23.0, -16.0)),  # over a corner
+                       ((160.0, 170.0), (20.0, 30.0))):  # outside: whole array
+        assert np.array_equal(render(True, xlim, ylim), render(False, xlim, ylim))

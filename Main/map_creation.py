@@ -169,6 +169,38 @@ def _add_lonlat_ticks(ax, label_tick_fontsize=25, tick_width=3, tick_length=10, 
         spine.set_linewidth(4)
 
 
+def _show_hgt(ax, pad=8):
+    """Draw the ocean depth layer (hgt1.tif) on ax, cropped to the current view.
+
+    The raster covers all of Indonesia; matplotlib colours and resamples the
+    whole array in every render pass (2 GiB of RGBA for Papua Barat), although
+    only the axes view is visible. This draws the pixel-aligned window under
+    the view plus `pad` pixels, with the colour range of the full array, which
+    renders the same pixels at a fraction of the time and memory.
+    Call it after the axes limits are final.
+    """
+    hgt = get_hgt_data()
+    data = hgt['data']
+    left, right, bottom, top = hgt['extent']
+    if 'range' not in hgt:
+        hgt['range'] = (data.min(), data.max())
+    vmin, vmax = hgt['range']
+
+    ny, nx = data.shape
+    res_x, res_y = (right - left) / nx, (top - bottom) / ny
+    x0, x1 = sorted(ax.get_xlim())
+    y0, y1 = sorted(ax.get_ylim())
+    c0 = max(int(np.floor((x0 - left) / res_x)) - pad, 0)
+    c1 = min(int(np.ceil((x1 - left) / res_x)) + pad, nx)
+    r0 = max(int(np.floor((top - y1) / res_y)) - pad, 0)
+    r1 = min(int(np.ceil((top - y0) / res_y)) + pad, ny)
+    if c1 <= c0 or r1 <= r0:  # view outside the raster: draw it whole, as before
+        return rasterio.plot.show(data, ax=ax, extent=hgt['extent'], cmap='Blues_r')
+    extent = (left + c0 * res_x, left + c1 * res_x, top - r1 * res_y, top - r0 * res_y)
+    return rasterio.plot.show(data[r0:r1, c0:c1], ax=ax, extent=extent, cmap='Blues_r',
+                              vmin=vmin, vmax=vmax)
+
+
 def _save_plot_to_image(fig, dpi=200):
     status_update("Saving plot to buffer")
     buf = io.BytesIO()
@@ -252,8 +284,7 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
             ctx['others_shp'].plot(ax=ax, facecolor='0.8', edgecolor='k', zorder=1)
 
     if cfg.hgt:
-        hgt_data = get_hgt_data()
-        rasterio.plot.show(hgt_data['data'], ax=ax, extent=hgt_data['extent'], cmap='Blues_r')
+        _show_hgt(ax)
         status_update("Ocean depth layer loaded")
 
     if not cfg.png_only:
