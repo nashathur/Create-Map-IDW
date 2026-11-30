@@ -21,7 +21,7 @@ import rasterio.plot
 from scipy.ndimage import gaussian_filter
 
 from .config import cfg
-from .static import font_path, get_basemap, get_hgt_data
+from .static import font_path, get_basemap, get_hgt_data, clip_to_main
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
 
@@ -211,7 +211,7 @@ def _prepare_map_context(df, value, jenis, info):
     else:
         gdf = df
 
-    clipped_gdf = gpd.clip(gdf, shp_main)
+    clipped_gdf = clip_to_main(gdf, basemaps)
     if clipped_gdf.empty:
         raise ValueError(
             f"Tidak ada titik data yang berada dalam wilayah '{nama_wilayah}'. "

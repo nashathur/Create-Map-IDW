@@ -11,6 +11,7 @@ import numpy as np
 import geopandas as gpd
 import rasterio
 import rasterio.plot
+from shapely.geometry import MultiPolygon, Polygon
 from thefuzz import process
 
 from .config import cfg, CACHE_DIR, STATIC_FILES
@@ -269,6 +270,22 @@ def get_basemap(wilayah, include_others=True, others_buffer_deg=2.0, simplify_ot
     else:
         status_update("Using cached basemap")
     return _basemap_cache[cache_key]
+
+
+def clip_to_main(gdf, basemaps):
+    """gpd.clip(gdf, basemaps['shp_main']) with the shp_main union computed once.
+
+    gpd.clip dissolves the whole mask with union_all() on every call; this keeps
+    that union in the cached basemap dict and hands it to gpd.clip, which then
+    runs the same spatial-index query, so rows, order and values are identical.
+    """
+    union = basemaps.get('shp_main_union')
+    if union is None:
+        union = basemaps['shp_main'].geometry.union_all()
+        basemaps['shp_main_union'] = union
+    if isinstance(union, (Polygon, MultiPolygon)):
+        return gpd.clip(gdf, union)
+    return gpd.clip(gdf, basemaps['shp_main'])  # e.g. a GeometryCollection union
 
 
 def clear_basemap_cache():

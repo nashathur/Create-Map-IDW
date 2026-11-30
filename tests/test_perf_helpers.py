@@ -52,3 +52,26 @@ def test_no_draw_idle_keeps_aspect_side_effect():
     assert ax2.get_position().bounds != (0, 0, 1, 1)
     plt.close(fig1)
     plt.close(fig2)
+
+
+def test_clip_to_main_matches_gpd_clip():
+    import geopandas as gpd
+    import numpy as np
+    from shapely.geometry import box
+    from Main.static import clip_to_main
+
+    shp = gpd.GeoDataFrame({'KABUPATEN': ['A', 'B']},
+                           geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)], crs='EPSG:4326')
+    rng = np.random.default_rng(0)
+    xy = rng.uniform(-0.5, 2.5, size=(200, 2))
+    pts = gpd.GeoDataFrame({'v': np.arange(200)},
+                           geometry=gpd.points_from_xy(xy[:, 0], xy[:, 1]), crs='EPSG:4326')
+    basemaps = {'shp_main': shp}
+    first = clip_to_main(pts, basemaps)
+    assert 'shp_main_union' in basemaps
+    again = clip_to_main(pts, basemaps)  # cached union
+    ref = gpd.clip(pts, shp)
+    for got in (first, again):
+        assert list(got.index) == list(ref.index)
+        assert got.equals(ref)
+
