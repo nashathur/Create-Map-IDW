@@ -75,3 +75,39 @@ def test_clip_to_main_matches_gpd_clip():
         assert list(got.index) == list(ref.index)
         assert got.equals(ref)
 
+
+
+def _grid(values):
+    import numpy as np
+    import xarray as xr
+    import rioxarray  # noqa: F401
+    ny, nx = values.shape
+    da = xr.DataArray(values, coords={'lat': np.linspace(-2, 1, ny), 'lon': np.linspace(130, 134, nx)},
+                      dims=['lat', 'lon'])
+    da = da.rio.set_spatial_dims('lon', 'lat', inplace=True).rio.write_crs('EPSG:4326')
+    return da
+
+
+def test_clip_to_main_raster_matches_rio_clip():
+    import geopandas as gpd
+    import numpy as np
+    import pytest
+    import xarray as xr
+    from rioxarray.exceptions import NoDataInBounds
+    from shapely.geometry import Polygon, box
+    from Main.map_creation import _clip_to_main
+
+    shp = gpd.GeoDataFrame({'KABUPATEN': ['A', 'B']}, crs='EPSG:4326', geometry=[
+        Polygon([(130.5, -1.5), (132.2, -1.8), (131.4, 0.6)]), box(132.5, -0.5, 133.6, 0.4)])
+    basemaps = {'shp_main': shp}
+    rng = np.random.default_rng(2)
+    for _ in range(2):  # second pass uses the cached mask
+        vals = rng.random((61, 81))
+        vals[5, 30] = np.nan
+        da = _grid(vals)
+        xr.testing.assert_identical(_clip_to_main(da, basemaps), da.rio.clip(shp.geometry))
+    assert len(basemaps['raster_clip_masks']) == 1
+
+    far = {'shp_main': gpd.GeoDataFrame(geometry=[box(10, 10, 11, 11)], crs='EPSG:4326')}
+    with pytest.raises(NoDataInBounds):
+        _clip_to_main(_grid(rng.random((61, 81))), far)

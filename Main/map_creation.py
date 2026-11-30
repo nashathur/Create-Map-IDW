@@ -18,6 +18,8 @@ from scipy.interpolate import RegularGridInterpolator
 import rioxarray
 import xarray as xr
 import rasterio.plot
+import rasterio.windows
+from rasterio.features import geometry_mask
 from scipy.ndimage import gaussian_filter
 
 from .config import cfg
@@ -227,6 +229,7 @@ def _prepare_map_context(df, value, jenis, info):
         'year': year, 'month': month, 'dasarian': dasarian,
         'year_ver': year_ver, 'month_ver': month_ver, 'dasarian_ver': dasarian_ver,
         'shp_main': shp_main, 'shp_crs': shp_crs, 'others_shp': others_shp,
+        'basemaps': basemaps,
         'nama_wilayah': nama_wilayah,
         'gdf': gdf, 'clipped_gdf': clipped_gdf,
         'jenis': jenis, 'value': value, 'file_name': file_name,
@@ -346,6 +349,44 @@ def _interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method='
     query = np.column_stack((grid_lat_fine.ravel(), grid_lon_fine.ravel()))
     return interpolator(query).reshape(grid_lat_fine.shape)
 
+def _clip_to_main(data_array, basemaps):
+    """data_array.rio.clip(shp_main.geometry), rasterizing the clip mask once per grid.
+
+    rio.clip rasterizes the same shp_main geometry on every call (about 1.4 s
+    for Papua Barat). The mask and its data window are kept in the cached
+    basemap dict, keyed by grid shape and transform, and applied the way
+    rioxarray's own clip applies them (where, isel_window, astype, attrs), so the
+    result is identical. Anything outside that simple case goes to rio.clip.
+    """
+    try:
+        from rioxarray._spatial_utils import _add_attrs_proj
+    except ImportError:  # private helper moved: fall back to the library call
+        _add_attrs_proj = None
+    nodata = data_array.rio.nodata
+    if _add_attrs_proj is None or (nodata is not None and not np.isnan(nodata)):
+        return data_array.rio.clip(basemaps['shp_main'].geometry)
+
+    height, width = int(data_array.rio.height), int(data_array.rio.width)
+    transform = data_array.rio.transform(recalc=True)
+    key = (height, width, tuple(transform))
+    cache = basemaps.setdefault('raster_clip_masks', {})
+    if key not in cache:
+        mask = geometry_mask(basemaps['shp_main'].geometry, out_shape=(height, width),
+                             transform=transform, invert=True, all_touched=False)
+        window = (rasterio.windows.get_data_window(np.ma.masked_array(mask, ~mask))
+                  if mask.any() else None)
+        cache[key] = (mask, window)
+    mask, window = cache[key]
+    if window is None:  # nothing inside: let rio.clip raise its NoDataInBounds
+        return data_array.rio.clip(basemaps['shp_main'].geometry)
+
+    x_dim, y_dim = data_array.rio.x_dim, data_array.rio.y_dim
+    cropped = data_array.where(xr.DataArray(mask, dims=(y_dim, x_dim)))
+    cropped.rio.set_spatial_dims(x_dim=x_dim, y_dim=y_dim, inplace=True)
+    cropped = cropped.rio.isel_window(window).astype(data_array.dtype)
+    return _add_attrs_proj(new_data_array=cropped, src_data_array=data_array)
+
+
 def clear_spatial_cache():
     global _grid_cache
     _grid_cache = {}
@@ -393,7 +434,7 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     
     data_array = fine['template'].copy(data=interpolated)
     data_array = data_array.rio.set_spatial_dims("lon", "lat", inplace=True)
-    clipped_data = data_array.rio.clip(ctx['shp_main'].geometry)
+    clipped_data = _clip_to_main(data_array, ctx['basemaps'])
     status_update("Interpolation complete")
 
     # ---- Colormap ----
