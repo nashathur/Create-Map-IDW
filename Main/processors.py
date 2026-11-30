@@ -512,21 +512,23 @@ def bias_map():
     color = ['#af3547', '#c74651', '#dc5b5e', '#ea7972', '#f19580', '#f5ae8a', '#f7c69a', '#ffffff', '#ffffff', '#bbe3f0', '#95d8ee', '#62cdef', '#34c0ec', '#0cafe4', '#0094d2', '#0074bc']
     value = 'bias'
     jenis = 'BIAS'
-    status_update("Creating bias map")
-    plot_data = create_map(merged_df, value, jenis, color, levels, info)
-    ax = plot_data['ax']
-    fig = plot_data['fig']
-    status_update("Loading ocean depth layer")
-    hgt_data = get_hgt_data()
-    rasterio.plot.show(hgt_data['data'], ax=ax, extent=hgt_data['extent'], cmap='Blues_r')
-    status_update("Ocean depth layer loaded")
+    def add_hgt(fig, ax):
+        # create_map already drew the layer when cfg.hgt is on; the second,
+        # identical opaque copy on top of it changed no pixel, so it is skipped.
+        if cfg.hgt:
+            status_update("Saving bias map")
+            return
+        status_update("Loading ocean depth layer")
+        hgt_data = get_hgt_data()
+        rasterio.plot.show(hgt_data['data'], ax=ax, extent=hgt_data['extent'], cmap='Blues_r')
+        status_update("Ocean depth layer loaded")
+        status_update("Saving bias map")
 
-    plot_data['ax'] = ax
-    status_update("Saving bias map")
-    buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=200, transparent=True, bbox_inches='tight')
-    buf.seek(0)
-    plot_data['image'] = load_image_to_memory(buf)
+    # One save with the ocean depth layer added; the map used to be saved once
+    # without it first and that image thrown away.
+    status_update("Creating bias map")
+    plot_data = create_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
+    fig = plot_data['fig']
     plt.close(fig)
     return plot_data
 

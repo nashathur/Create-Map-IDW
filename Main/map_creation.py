@@ -234,8 +234,13 @@ def _prepare_map_context(df, value, jenis, info):
     }
 
 
-def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=None, joined_gdf=None, hth_table_data=None):
-    """Add overlays, ticks, save image, build plot_data dict, cleanup."""
+def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=None, joined_gdf=None, hth_table_data=None,
+                  decorate=None, dpi=200):
+    """Add overlays, ticks, save image, build plot_data dict, cleanup.
+
+    decorate(fig, ax), if given, adds the caller's extra artists right before the
+    one save, so callers that used to save a second time no longer need to.
+    """
     _setup_extent(ax, ctx['bounds'])
     _add_kabupaten_labels(ax, ctx['shp_main'])
 
@@ -254,7 +259,10 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
         else:
             _add_lonlat_ticks(ax)
 
-    img = _save_plot_to_image(fig)
+    if decorate is not None:
+        decorate(fig, ax)
+
+    img = _save_plot_to_image(fig, dpi=dpi)
 
     plot_data = {
         'fig': fig, 'ax': ax,
@@ -347,13 +355,14 @@ def clear_spatial_cache():
 # PUBLIC: RASTER MAP (interpolated)
 # =============================================================================
 
-def create_map(df, value, jenis, color, levels, info):
+def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     """
     Create an interpolated raster map from ECMWF regular-grid data.
 
     Interpolation method from cfg.interpolation_method.
     Supported: 'linear' (default), 'cubic', 'nearest'.
     Discrete fields (<=10 unique values) always use 'nearest'.
+    decorate(fig, ax) and dpi: see _finalize_map.
     """
     if value not in df.columns:
         raise ValueError(
@@ -443,7 +452,8 @@ def create_map(df, value, jenis, color, levels, info):
         cbar.set_label('Bias (mm)', fontsize=20, fontweight='bold')
         cbar.ax.tick_params(labelsize=14, rotation=45)
 
-    plot_data = _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts, joined_gdf=joined)
+    plot_data = _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts, joined_gdf=joined,
+                              decorate=decorate, dpi=dpi)
 
     del clipped_data, interpolated
     return plot_data
