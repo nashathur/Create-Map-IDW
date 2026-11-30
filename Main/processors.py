@@ -4,7 +4,6 @@ Map processing functions for different map types.
 """
 
 import os
-import io
 
 import numpy as np
 import pandas as pd
@@ -16,7 +15,7 @@ import rasterio.plot
 from .config import cfg, CACHE_DIR
 from .static import get_basemap, get_hgt_data, redownload, clip_to_main
 from .utils import (
-    load_prakiraan, load_analisis, load_image_to_memory,
+    load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
 from .map_creation import create_map
@@ -406,39 +405,36 @@ def get_verif():
     status_update("Calculating metrics")
     accuracy, hss, pss = calculate_metrics(clipped_merged_df[col_forecast], clipped_merged_df[col_analysis], contingency)
 
+    def add_metrics(fig, ax):
+        minx, maxx = ax.get_xlim()
+        miny, maxy = ax.get_ylim()
+        x_pos = maxx - (maxx - minx) * 0.95
+        width = maxx - minx
+        height = maxy - miny
+        space = height * 0.027344
+
+        bottom_space = miny + (height * 0.05)
+        middle_space = bottom_space + space
+        top_space = middle_space + space
+
+        status_update("Adding metrics to plot")
+        ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
+        ax.text(x_pos, middle_space, f"HSS: {((hss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, bottom_space, f"PSS: {((pss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+
+        rect_x = x_pos - (space * 0.5)
+        rect_y = bottom_space - (space * 0.75)
+        ax.add_patch(Rectangle((rect_x, rect_y), width * 0.248582, height * 0.098, edgecolor='black', facecolor='white', fill=True, lw=4, zorder=10))
+        status_update("Saving verification plot")
+
+    # One save at 100 dpi with the metric box; the map used to be saved at
+    # 200 dpi first and that image thrown away.
     status_update("Creating verification map")
-    plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info)
+    plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
 
     del df_prakiraan, df_analisis, merged_df, gdf_merged, clipped_merged_df
 
     fig = plot_data['fig']
-    ax = plot_data['ax']
-
-    minx, maxx = ax.get_xlim()
-    miny, maxy = ax.get_ylim()
-    x_pos = maxx - (maxx - minx) * 0.95
-    width = maxx - minx
-    height = maxy - miny
-    space = height * 0.027344
-
-    bottom_space = miny + (height * 0.05)
-    middle_space = bottom_space + space
-    top_space = middle_space + space
-
-    status_update("Adding metrics to plot")
-    ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
-    ax.text(x_pos, middle_space, f"HSS: {((hss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-    ax.text(x_pos, bottom_space, f"PSS: {((pss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-
-    rect_x = x_pos - (space * 0.5)
-    rect_y = bottom_space - (space * 0.75)
-    ax.add_patch(Rectangle((rect_x, rect_y), width * 0.248582, height * 0.098, edgecolor='black', facecolor='white', fill=True, lw=4, zorder=10))
-
-    status_update("Saving verification plot")
-    buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=100, transparent=True, bbox_inches='tight')
-    buf.seek(0)
-    plot_data['image'] = load_image_to_memory(buf)
     plot_data['accuracy'] = accuracy
     plot_data['hss'] = hss
     plot_data['pss'] = pss
