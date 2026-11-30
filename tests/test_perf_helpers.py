@@ -1,0 +1,54 @@
+"""Helpers added for speed: each must leave the output exactly as before."""
+
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+
+from Main.map_creation import _no_draw_idle
+
+
+def test_no_draw_idle_skips_and_restores():
+    fig, ax = plt.subplots()
+    canvas = fig.canvas
+    calls = []
+    orig = type(canvas).draw
+    type(canvas).draw = lambda self, *a, **k: calls.append(1)
+    try:
+        with _no_draw_idle(ax):
+            canvas.draw_idle()
+        assert calls == []
+        assert 'draw_idle' not in vars(canvas)  # class method visible again
+        canvas.draw_idle()
+        assert calls == [1]
+    finally:
+        type(canvas).draw = orig
+        plt.close(fig)
+
+
+def test_no_draw_idle_restores_instance_override():
+    fig, ax = plt.subplots()
+    marker = []
+    fig.canvas.draw_idle = lambda *a, **k: marker.append(1)
+    with _no_draw_idle(ax):
+        fig.canvas.draw_idle()
+    fig.canvas.draw_idle()
+    assert marker == [1]
+    plt.close(fig)
+
+
+def test_no_draw_idle_keeps_aspect_side_effect():
+    def build():
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.set_position([0, 0, 1, 1])
+        ax.plot([0, 1], [0, 3])
+        ax.set_aspect('equal', 'box')
+        return fig, ax
+    fig1, ax1 = build()
+    fig1.canvas.draw()
+    fig2, ax2 = build()
+    with _no_draw_idle(ax2):
+        pass
+    assert ax2.get_position().bounds == ax1.get_position().bounds
+    assert ax2.get_position().bounds != (0, 0, 1, 1)
+    plt.close(fig1)
+    plt.close(fig2)

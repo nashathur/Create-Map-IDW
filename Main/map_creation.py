@@ -6,6 +6,7 @@ Shared plotting helpers + two public entry points: create_map, create_scatter_ma
 
 import io
 import gc
+from contextlib import contextmanager
 from datetime import datetime
 
 import numpy as np
@@ -28,6 +29,30 @@ from .status import update as status_update
 # =============================================================================
 # SHARED PLOTTING HELPERS
 # =============================================================================
+
+@contextmanager
+def _no_draw_idle(ax):
+    """Skip the full canvas render geopandas' .plot() requests via draw_idle().
+
+    On Agg, draw_idle() renders the whole figure synchronously and the result is
+    thrown away; savefig renders again anyway. The skipped render had one lasting
+    side effect the saved image depends on: Axes.draw applies the 'equal' aspect,
+    which sets the axes' active position. That is kept here, so the saved pixels
+    stay identical (without it, Probabilistik coastlines differ by 1 level in a
+    few pixels).
+    """
+    canvas = ax.figure.canvas
+    saved = vars(canvas).get('draw_idle')
+    canvas.draw_idle = lambda *args, **kwargs: None
+    try:
+        yield
+    finally:
+        if saved is None:
+            del canvas.draw_idle
+        else:
+            canvas.draw_idle = saved
+    ax.apply_aspect()
+
 
 def _setup_figure(figsize=(20, 20)):
     fig, ax = plt.subplots(figsize=figsize)
@@ -145,7 +170,9 @@ def _add_lonlat_ticks(ax, label_tick_fontsize=25, tick_width=3, tick_length=10, 
 def _save_plot_to_image(fig, dpi=200):
     status_update("Saving plot to buffer")
     buf = io.BytesIO()
-    plt.savefig(buf, format='png', dpi=dpi, transparent=True, bbox_inches='tight')
+    # fig.savefig, not plt.savefig: pyplot follows the save with a full draw_idle()
+    # render whose result is discarded.
+    fig.savefig(buf, format='png', dpi=dpi, transparent=True, bbox_inches='tight')
     buf.seek(0)
     return load_image_to_memory(buf)
 
@@ -213,7 +240,8 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
     _add_kabupaten_labels(ax, ctx['shp_main'])
 
     if ctx['others_shp'] is not None and len(ctx['others_shp']) > 0 and not cfg.png_only:
-        ctx['others_shp'].plot(ax=ax, facecolor='0.8', edgecolor='k', zorder=1)
+        with _no_draw_idle(ax):
+            ctx['others_shp'].plot(ax=ax, facecolor='0.8', edgecolor='k', zorder=1)
 
     if cfg.hgt:
         hgt_data = get_hgt_data()
@@ -396,7 +424,8 @@ def create_map(df, value, jenis, color, levels, info):
     if 'spatial_ref' in clipped_data.coords:
         clipped_data = clipped_data.drop_vars('spatial_ref')
     clipped_data.plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
-    ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
+    with _no_draw_idle(ax):
+        ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
     if not cfg.png_only and cfg.peta == 'Probabilistik':
         ax.grid(c='k', alpha=0.4)
@@ -495,8 +524,9 @@ def create_scatter_map(df, value, jenis, colors, info):
     fig, ax = _setup_figure()
     ax.axis('off')
 
-    ctx['shp_main'].plot(ax=ax, facecolor='#FFFDE7', edgecolor='k', linewidth=1.0, zorder=2)
-    ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
+    with _no_draw_idle(ax):
+        ctx['shp_main'].plot(ax=ax, facecolor='#FFFDE7', edgecolor='k', linewidth=1.0, zorder=2)
+        ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
     clipped_gdf = ctx['clipped_gdf']
     for cat_val, cat_color in colors.items():
