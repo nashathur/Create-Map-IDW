@@ -82,24 +82,30 @@ def image_template():
         raise ValueError("Invalid combination of peta, skala, and tipe")
 
 def _get_scaled_font(text, font_path_str, max_width, min_size=24, max_size=40):
-    """Continuously scale font size to fit text within max_width."""
-    size = max_size
-    font = ImageFont.truetype(font_path_str, size=size)
-    text_width = font.getbbox(text)[2] - font.getbbox(text)[0]
-    
-    if text_width <= max_width:
-        return font
-    
-    # Linear estimate then clamp
-    size = int(size * max_width / text_width)
-    size = max(min_size, min(size, max_size))
-    font = ImageFont.truetype(font_path_str, size=size)
-    
-    # Fine-tune downward if still too wide
-    while font.getbbox(text)[2] - font.getbbox(text)[0] > max_width and size > min_size:
-        size -= 1
+    """Return the font at the largest size whose text width fits max_width.
+
+    Sizes stay within [min_size, max_size]; if nothing fits, min_size is returned.
+    """
+    def load(size):
         font = ImageFont.truetype(font_path_str, size=size)
-    
+        left, _, right, _ = font.getbbox(text)
+        return font, right - left
+
+    font, text_width = load(max_size)
+    if text_width <= max_width or text_width == 0:
+        return font
+
+    # Proportional estimate, then correct it in whichever direction is needed
+    size = max(min_size, min(int(max_size * max_width / text_width), max_size - 1))
+    font, text_width = load(size)
+    while text_width > max_width and size > min_size:
+        size -= 1
+        font, text_width = load(size)
+    while size < max_size - 1:
+        bigger, bigger_width = load(size + 1)
+        if bigger_width > max_width:
+            break
+        size, font = size + 1, bigger
     return font
 
 def _draw_hth_text(draw, plot_data, text_x):

@@ -62,3 +62,20 @@ def test_unknown_template_untouched():
     ImageDraw.Draw(image).rectangle((0, 0, 50, 50), fill='black')
     before = np.asarray(image).copy()
     assert np.array_equal(np.asarray(draw_station_label(image, 'bias.png', 'X')), before)
+
+
+@pytest.mark.parametrize('text', ['BINTUNI KLIMATOLOGI EDUARD GEOFISIKA', 'PAPUA BARAT DAYA', 'W' * 60, ''])
+@pytest.mark.parametrize('max_width', [-1, 0, 150, 541, 777, 2000])
+def test_scaled_font_is_largest_size_that_fits(text, max_width):
+    from Main.template import _get_scaled_font
+    path = font_path('bold')
+
+    def width(size):
+        left, _, right, _ = ImageFont.truetype(path, size=size).getbbox(text)
+        return right - left
+
+    fits = [s for s in range(12, 41) if width(s) <= max_width]
+    expected = max(fits) if fits else 12
+    if text == '':
+        expected = 40
+    assert _get_scaled_font(text, path, max_width, min_size=12, max_size=40).size == expected
