@@ -17,6 +17,40 @@ from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasar
 from .status import update as status_update
 
 
+# Station-name line under the BMKG logo, per template (pixels of the 3506x2481 template).
+# box: area cleared before drawing (blank in the current templates; also wipes the
+# printed name in older cached copies). x, baseline: centre and baseline of the text.
+# size: Arial Bold size matching the original lettering; it shrinks to fit max_width.
+_STD_LABEL = {'box': (2480, 716, 3420, 758), 'x': 2936, 'baseline': 750, 'size': 35, 'max_width': 900}
+STATION_LABEL_LAYOUT = {
+    'template_ch_bulanan.png': _STD_LABEL,
+    'template_ch_das.png': _STD_LABEL,
+    'template_sh.png': _STD_LABEL,
+    'template_verifikasi.png': _STD_LABEL,
+    'template_hth.png': {'box': (2480, 700, 3430, 742), 'x': 2967, 'baseline': 735, 'size': 31, 'max_width': 910},
+    'template_spi.png': {'box': (2460, 832, 3420, 890), 'x': 2938, 'baseline': 875, 'size': 44, 'max_width': 920},
+    'template_probabilistik.png': {'box': (100, 2368, 1540, 2418), 'x': 805, 'baseline': 2407, 'size': 39, 'max_width': 1400},
+}
+
+
+def draw_station_label(image, template_filename, text=None):
+    """Draw the station name (uppercased) into the template's label space."""
+    layout = STATION_LABEL_LAYOUT.get(template_filename)
+    if layout is None:
+        return image
+    text = str(cfg.nama_stasiun if text is None else text).strip().upper()
+    draw = ImageDraw.Draw(image)
+    draw.rectangle(layout['box'], fill='white')
+    if text:
+        size = layout['size']
+        font = ImageFont.truetype(font_path('bold'), size=size)
+        while size > 12 and draw.textlength(text, font=font) > layout['max_width']:
+            size -= 1
+            font = ImageFont.truetype(font_path('bold'), size=size)
+        draw.text((layout['x'], layout['baseline']), text, fill='black', font=font, anchor='ms')
+    return image
+
+
 def image_template():
     templates = {
         'Verifikasi': 'template_verifikasi.png',
@@ -46,7 +80,7 @@ def image_template():
             status_update(f"{template_filename} is missing or corrupted, re-downloading")
             redownload(template_filename)
             background_template = load_image_to_memory(filepath).convert("RGBA")
-        return background_template
+        return draw_station_label(background_template, template_filename)
     except KeyError:
         raise ValueError("Invalid combination of peta, skala, and tipe")
 
