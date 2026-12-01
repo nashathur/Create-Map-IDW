@@ -369,7 +369,7 @@ pip install -e .
 
 ## Git Conventions
 
-- Branch for AI/Claude sessions: `claude/<session-id>`
+- Branch names: short, self-describing, no prefix (e.g. `fix-spi-boundaries`, `hth-table-merge`)
 - Execution log commits follow the format: `log: <MapType> - <Tipe> - <Skala> (YYYY-MM-DD HH:MM)`
 - Feature/fix branches merged to `main` via pull requests
 - The `master` branch is the primary local development branch
