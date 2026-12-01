@@ -90,6 +90,9 @@ cfg.png_only    = False       # Skip template overlay (True/False)
 cfg.export_csv  = False       # Export interpolated data to CSV
 cfg.create_word = False       # Generate Word document output
 cfg.verif_mode  = 'kuantitatif'  # 'kuantitatif' | 'kualitatif'
+cfg.nama_stasiun = 'Stasiun Klimatologi Papua Barat'  # Line under the BMKG logo, drawn in
+                                       # uppercase into a blank space of each template
+                                       # (template.STATION_LABEL_LAYOUT)
 
 # File paths (set by upload_files() or manually)
 cfg.file_prakiraan = None     # Path to uploaded forecast file

@@ -34,6 +34,9 @@ class cfg:
     
     # Region
     wilayah = None
+
+    # Station name printed under the BMKG logo (always drawn in uppercase)
+    nama_stasiun = 'Stasiun Klimatologi Papua Barat'
     
     # Display options
     hgt = False
