@@ -6,6 +6,7 @@ Shared plotting helpers + two public entry points: create_map, create_scatter_ma
 
 import io
 import gc
+from contextlib import contextmanager
 from datetime import datetime
 
 import numpy as np
@@ -17,10 +18,24 @@ from scipy.interpolate import RegularGridInterpolator
 import rioxarray
 import xarray as xr
 import rasterio.plot
+import rasterio.windows
+from rasterio.features import geometry_mask
 from scipy.ndimage import gaussian_filter
+import matplotlib
+try:  # private rioxarray helper used by clip_raster_to_region; absent in some versions
+    from rioxarray._spatial_utils import _add_attrs_proj
+except ImportError:
+    _add_attrs_proj = None
+
+# The grid is drawn as a nearest-neighbour image only on the matplotlib versions
+# where that was checked pixel-identical to the pcolormesh (3.11.x); older ones
+# keep the mesh.
+_RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) >= (3, 11)
+_IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
 from .config import cfg
-from .static import font_path, get_basemap, get_hgt_data
+from .interp import interpolate_regular_grid, clear_interp_cache
+from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
 
@@ -28,6 +43,30 @@ from .status import update as status_update
 # =============================================================================
 # SHARED PLOTTING HELPERS
 # =============================================================================
+
+@contextmanager
+def _no_draw_idle(ax):
+    """Skip the full canvas render geopandas' .plot() requests via draw_idle().
+
+    On Agg, draw_idle() renders the whole figure synchronously and the result is
+    thrown away; savefig renders again anyway. The skipped render had one lasting
+    side effect the saved image depends on: Axes.draw applies the 'equal' aspect,
+    which sets the axes' active position. That is kept here, so the saved pixels
+    stay identical (without it, Probabilistik coastlines differ by 1 level in a
+    few pixels).
+    """
+    canvas = ax.figure.canvas
+    saved = vars(canvas).get('draw_idle')
+    canvas.draw_idle = lambda *args, **kwargs: None
+    try:
+        yield
+    finally:
+        if saved is None:
+            del canvas.draw_idle
+        else:
+            canvas.draw_idle = saved
+    ax.apply_aspect()
+
 
 def _setup_figure(figsize=(20, 20)):
     fig, ax = plt.subplots(figsize=figsize)
@@ -142,10 +181,55 @@ def _add_lonlat_ticks(ax, label_tick_fontsize=25, tick_width=3, tick_length=10, 
         spine.set_linewidth(4)
 
 
+def show_hgt(ax, pad=8):
+    """Draw the ocean depth layer (hgt1.tif) on ax, cropped to the current view.
+
+    The raster covers all of Indonesia; matplotlib colours and resamples the
+    whole array in every render pass (2 GiB of RGBA for Papua Barat), although
+    only the axes view is visible. This draws the pixel-aligned window under
+    the view plus `pad` pixels, with the colour range of the full array, which
+    renders the same pixels at a fraction of the time and memory.
+    Call it after the axes limits are final.
+    """
+    hgt = get_hgt_data()
+    data = hgt['data']
+    left, right, bottom, top = hgt['extent']
+    if 'range' not in hgt:
+        hgt['range'] = (data.min(), data.max())
+    vmin, vmax = hgt['range']
+
+    ny, nx = data.shape
+    res_x, res_y = (right - left) / nx, (top - bottom) / ny
+    x0, x1 = sorted(ax.get_xlim())
+    y0, y1 = sorted(ax.get_ylim())
+    # When the view shrinks the raster, matplotlib's resampling filter reads up to
+    # 4 output pixels (filterrad) past each edge, i.e. 4 x the shrink factor in
+    # source pixels; the pad must cover that. The shrink factor is bounded by
+    # assuming a save at 72 dpi or more (the package saves at 100 or 200).
+    pos = ax.get_position()
+    fig_w, fig_h = ax.figure.get_size_inches()
+    shrink = max((x1 - x0) / res_x / max(pos.width * fig_w * 72, 1),
+                 (y1 - y0) / res_y / max(pos.height * fig_h * 72, 1), 1.0)
+    pad = max(pad, int(np.ceil(4 * shrink)) + 2)
+    c0 = max(int(np.floor((x0 - left) / res_x)) - pad, 0)
+    c1 = min(int(np.ceil((x1 - left) / res_x)) + pad, nx)
+    r0 = max(int(np.floor((top - y1) / res_y)) - pad, 0)
+    r1 = min(int(np.ceil((top - y0) / res_y)) + pad, ny)
+    # View outside the raster, or rows not top-down (a notebook set image.origin):
+    # draw it whole, as before.
+    if c1 <= c0 or r1 <= r0 or matplotlib.rcParams['image.origin'] != 'upper':
+        return rasterio.plot.show(data, ax=ax, extent=hgt['extent'], cmap='Blues_r')
+    extent = (left + c0 * res_x, left + c1 * res_x, top - r1 * res_y, top - r0 * res_y)
+    return rasterio.plot.show(data[r0:r1, c0:c1], ax=ax, extent=extent, cmap='Blues_r',
+                              vmin=vmin, vmax=vmax)
+
+
 def _save_plot_to_image(fig, dpi=200):
     status_update("Saving plot to buffer")
     buf = io.BytesIO()
-    plt.savefig(buf, format='png', dpi=dpi, transparent=True, bbox_inches='tight')
+    # fig.savefig, not plt.savefig: pyplot follows the save with a full draw_idle()
+    # render whose result is discarded.
+    fig.savefig(buf, format='png', dpi=dpi, transparent=True, bbox_inches='tight')
     buf.seek(0)
     return load_image_to_memory(buf)
 
@@ -184,7 +268,7 @@ def _prepare_map_context(df, value, jenis, info):
     else:
         gdf = df
 
-    clipped_gdf = gpd.clip(gdf, shp_main)
+    clipped_gdf = clip_points_to_region(gdf, basemaps)
     if clipped_gdf.empty:
         raise ValueError(
             f"Tidak ada titik data yang berada dalam wilayah '{nama_wilayah}'. "
@@ -200,6 +284,7 @@ def _prepare_map_context(df, value, jenis, info):
         'year': year, 'month': month, 'dasarian': dasarian,
         'year_ver': year_ver, 'month_ver': month_ver, 'dasarian_ver': dasarian_ver,
         'shp_main': shp_main, 'shp_crs': shp_crs, 'others_shp': others_shp,
+        'basemaps': basemaps,
         'nama_wilayah': nama_wilayah,
         'gdf': gdf, 'clipped_gdf': clipped_gdf,
         'jenis': jenis, 'value': value, 'file_name': file_name,
@@ -207,17 +292,22 @@ def _prepare_map_context(df, value, jenis, info):
     }
 
 
-def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=None, joined_gdf=None, hth_table_data=None):
-    """Add overlays, ticks, save image, build plot_data dict, cleanup."""
+def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=None, joined_gdf=None, hth_table_data=None,
+                  decorate=None, dpi=200):
+    """Add overlays, ticks, save image, build plot_data dict, cleanup.
+
+    decorate(fig, ax), if given, adds the caller's extra artists right before the
+    one save, so callers that used to save a second time no longer need to.
+    """
     _setup_extent(ax, ctx['bounds'])
     _add_kabupaten_labels(ax, ctx['shp_main'])
 
     if ctx['others_shp'] is not None and len(ctx['others_shp']) > 0 and not cfg.png_only:
-        ctx['others_shp'].plot(ax=ax, facecolor='0.8', edgecolor='k', zorder=1)
+        with _no_draw_idle(ax):
+            ctx['others_shp'].plot(ax=ax, facecolor='0.8', edgecolor='k', zorder=1)
 
     if cfg.hgt:
-        hgt_data = get_hgt_data()
-        rasterio.plot.show(hgt_data['data'], ax=ax, extent=hgt_data['extent'], cmap='Blues_r')
+        show_hgt(ax)
         status_update("Ocean depth layer loaded")
 
     if not cfg.png_only:
@@ -226,7 +316,10 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
         else:
             _add_lonlat_ticks(ax)
 
-    img = _save_plot_to_image(fig)
+    if decorate is not None:
+        decorate(fig, ax)
+
+    img = _save_plot_to_image(fig, dpi=dpi)
 
     plot_data = {
         'fig': fig, 'ax': ax,
@@ -253,7 +346,7 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
 # GRID INTERPOLATION (raster-specific)
 # =============================================================================
 
-_grid_cache = {}
+_grid_cache = {}  # every cache of the package is listed in static.py, above _basemap_cache
 
 
 def _get_fine_grid(shp_main, shp_crs):
@@ -301,6 +394,11 @@ def _interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method='
         ind = distance_transform_edt(mask, return_distances=False, return_indices=True)
         grid_values = grid_values[tuple(ind)]
 
+    if method in ('linear', 'nearest'):
+        # Same values as the RegularGridInterpolator below, bit for bit,
+        # without building the full query mesh (Main/interp.py).
+        return interpolate_regular_grid(unique_lat, unique_lon, grid_values, y_grid, x_grid, method)
+
     interpolator = RegularGridInterpolator(
         (unique_lat, unique_lon), grid_values,
         method=method, bounds_error=False, fill_value=np.nan
@@ -310,22 +408,64 @@ def _interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method='
     query = np.column_stack((grid_lat_fine.ravel(), grid_lon_fine.ravel()))
     return interpolator(query).reshape(grid_lat_fine.shape)
 
+def clip_raster_to_region(data_array, basemaps):
+    """data_array.rio.clip(shp_main.geometry), rasterizing the clip mask once per grid.
+
+    rio.clip rasterizes the same shp_main geometry on every call (about 1.4 s
+    for Papua Barat). The mask and its data window are kept in the cached
+    basemap dict, keyed by grid shape and transform, and applied the way
+    rioxarray's own clip applies them (where, isel_window, astype, attrs), so the
+    result is identical. Anything outside that simple case goes to rio.clip.
+    """
+    nodata = data_array.rio.nodata
+    if _add_attrs_proj is None or (nodata is not None and not np.isnan(nodata)):
+        return data_array.rio.clip(basemaps['shp_main'].geometry)
+
+    height, width = int(data_array.rio.height), int(data_array.rio.width)
+    transform = data_array.rio.transform(recalc=True)
+    key = (height, width, tuple(transform))
+    cache = basemaps.setdefault('raster_clip_masks', {})
+    if key not in cache:
+        mask = geometry_mask(basemaps['shp_main'].geometry, out_shape=(height, width),
+                             transform=transform, invert=True, all_touched=False)
+        window = (rasterio.windows.get_data_window(np.ma.masked_array(mask, ~mask))
+                  if mask.any() else None)
+        cache[key] = (mask, window)
+    mask, window = cache[key]
+    if window is None:  # nothing inside: let rio.clip raise its NoDataInBounds
+        return data_array.rio.clip(basemaps['shp_main'].geometry)
+
+    x_dim, y_dim = data_array.rio.x_dim, data_array.rio.y_dim
+    cropped = data_array.where(xr.DataArray(mask, dims=(y_dim, x_dim)))
+    cropped.rio.set_spatial_dims(x_dim=x_dim, y_dim=y_dim, inplace=True)
+    cropped = cropped.rio.isel_window(window).astype(data_array.dtype)
+    return _add_attrs_proj(new_data_array=cropped, src_data_array=data_array)
+
+
 def clear_spatial_cache():
     global _grid_cache
     _grid_cache = {}
+    clear_interp_cache()
 
 
 # =============================================================================
 # PUBLIC: RASTER MAP (interpolated)
 # =============================================================================
 
-def create_map(df, value, jenis, color, levels, info):
+def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     """
     Create an interpolated raster map from ECMWF regular-grid data.
 
     Interpolation method from cfg.interpolation_method.
     Supported: 'linear' (default), 'cubic', 'nearest'.
     Discrete fields (<=10 unique values) always use 'nearest'.
+
+    The map is drawn and saved to plot_data['image'] once, at `dpi`, in this order:
+    raster, region outline (plus the Probabilistik grid or the Bias colour bar),
+    extent, kabupaten labels, neighbouring regions, ocean depth layer (cfg.hgt),
+    lon/lat ticks, then decorate(fig, ax) if given, then the save. A caller that
+    adds its own artists (Verifikasi's metric box, Bias's ocean depth layer) passes
+    them as `decorate`, so they are in the one saved image.
     """
     if value not in df.columns:
         raise ValueError(
@@ -356,7 +496,7 @@ def create_map(df, value, jenis, color, levels, info):
     
     data_array = fine['template'].copy(data=interpolated)
     data_array = data_array.rio.set_spatial_dims("lon", "lat", inplace=True)
-    clipped_data = data_array.rio.clip(ctx['shp_main'].geometry)
+    clipped_data = clip_raster_to_region(data_array, ctx['basemaps'])
     status_update("Interpolation complete")
 
     # ---- Colormap ----
@@ -395,8 +535,24 @@ def create_map(df, value, jenis, color, levels, info):
 
     if 'spatial_ref' in clipped_data.coords:
         clipped_data = clipped_data.drop_vars('spatial_ref')
-    clipped_data.plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
-    ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
+    # A nearest-neighbour image of the grid, not .plot()'s default pcolormesh:
+    # both colour each output pixel by the grid cell under its centre, so the
+    # saved pixels are the same, and the image draws much faster than a mesh
+    # of ~7 million quads. xarray applies the same levels/norm/cmap handling.
+    # A small grid (one city: ~20 thousand cells) stays a mesh: enlarging an
+    # image to the 4000 px output costs more than drawing that few quads.
+    # The image resamples the values first and colours them after
+    # (interpolation_stage='data'). The default here colours all cells to RGBA
+    # before resampling, which costs about 1 GB more during savefig; with
+    # nearest-neighbour sampling both orders give the same pixels.
+    as_image = _RASTER_AS_IMAGE and clipped_data.size >= _IMAGE_MIN_CELLS
+    if as_image:
+        clipped_data.plot.imshow(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False,
+                                 interpolation_stage='data')
+    else:
+        clipped_data.plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
+    with _no_draw_idle(ax):
+        ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
     if not cfg.png_only and cfg.peta == 'Probabilistik':
         ax.grid(c='k', alpha=0.4)
@@ -414,7 +570,8 @@ def create_map(df, value, jenis, color, levels, info):
         cbar.set_label('Bias (mm)', fontsize=20, fontweight='bold')
         cbar.ax.tick_params(labelsize=14, rotation=45)
 
-    plot_data = _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts, joined_gdf=joined)
+    plot_data = _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts, joined_gdf=joined,
+                              decorate=decorate, dpi=dpi)
 
     del clipped_data, interpolated
     return plot_data
@@ -495,8 +652,9 @@ def create_scatter_map(df, value, jenis, colors, info):
     fig, ax = _setup_figure()
     ax.axis('off')
 
-    ctx['shp_main'].plot(ax=ax, facecolor='#FFFDE7', edgecolor='k', linewidth=1.0, zorder=2)
-    ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
+    with _no_draw_idle(ax):
+        ctx['shp_main'].plot(ax=ax, facecolor='#FFFDE7', edgecolor='k', linewidth=1.0, zorder=2)
+        ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
     clipped_gdf = ctx['clipped_gdf']
     for cat_val, cat_color in colors.items():

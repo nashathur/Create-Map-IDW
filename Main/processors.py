@@ -4,24 +4,21 @@ Map processing functions for different map types.
 """
 
 import os
-import io
 
 import numpy as np
 import pandas as pd
 import geopandas as gpd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-import rasterio.plot
 
 from .config import cfg, CACHE_DIR
-from .static import get_basemap, get_hgt_data, redownload
+from .static import get_basemap, redownload, clip_points_to_region
 from .utils import (
-    load_prakiraan, load_analisis, load_image_to_memory,
+    load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
-from .map_creation import create_map
+from .map_creation import create_map, create_scatter_map, show_hgt
 from .status import update as status_update
-from .map_creation import create_map, create_scatter_map
 
 
 # =============================================================================
@@ -389,7 +386,7 @@ def get_verif():
         jenis = 'VERqual'
 
     gdf_merged = gpd.GeoDataFrame(merged_df, geometry=gpd.points_from_xy(merged_df.LON, merged_df.LAT), crs=shp_crs)
-    clipped_merged_df = gpd.clip(gdf_merged, shp_main)
+    clipped_merged_df = clip_points_to_region(gdf_merged, basemaps)
     if clipped_merged_df.empty:
         raise ValueError(
             f"Tidak ada titik data verifikasi yang berada dalam wilayah yang dipilih. "
@@ -406,39 +403,35 @@ def get_verif():
     status_update("Calculating metrics")
     accuracy, hss, pss = calculate_metrics(clipped_merged_df[col_forecast], clipped_merged_df[col_analysis], contingency)
 
+    def add_metrics(fig, ax):
+        minx, maxx = ax.get_xlim()
+        miny, maxy = ax.get_ylim()
+        x_pos = maxx - (maxx - minx) * 0.95
+        width = maxx - minx
+        height = maxy - miny
+        space = height * 0.027344
+
+        bottom_space = miny + (height * 0.05)
+        middle_space = bottom_space + space
+        top_space = middle_space + space
+
+        status_update("Adding metrics to plot")
+        ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
+        ax.text(x_pos, middle_space, f"HSS: {((hss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, bottom_space, f"PSS: {((pss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+
+        rect_x = x_pos - (space * 0.5)
+        rect_y = bottom_space - (space * 0.75)
+        ax.add_patch(Rectangle((rect_x, rect_y), width * 0.248582, height * 0.098, edgecolor='black', facecolor='white', fill=True, lw=4, zorder=10))
+        status_update("Saving verification plot")
+
     status_update("Creating verification map")
-    plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info)
+    # add_metrics runs inside create_map, just before its one save (at 100 dpi).
+    plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
 
     del df_prakiraan, df_analisis, merged_df, gdf_merged, clipped_merged_df
 
     fig = plot_data['fig']
-    ax = plot_data['ax']
-
-    minx, maxx = ax.get_xlim()
-    miny, maxy = ax.get_ylim()
-    x_pos = maxx - (maxx - minx) * 0.95
-    width = maxx - minx
-    height = maxy - miny
-    space = height * 0.027344
-
-    bottom_space = miny + (height * 0.05)
-    middle_space = bottom_space + space
-    top_space = middle_space + space
-
-    status_update("Adding metrics to plot")
-    ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
-    ax.text(x_pos, middle_space, f"HSS: {((hss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-    ax.text(x_pos, bottom_space, f"PSS: {((pss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-
-    rect_x = x_pos - (space * 0.5)
-    rect_y = bottom_space - (space * 0.75)
-    ax.add_patch(Rectangle((rect_x, rect_y), width * 0.248582, height * 0.098, edgecolor='black', facecolor='white', fill=True, lw=4, zorder=10))
-
-    status_update("Saving verification plot")
-    buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=100, transparent=True, bbox_inches='tight')
-    buf.seek(0)
-    plot_data['image'] = load_image_to_memory(buf)
     plot_data['accuracy'] = accuracy
     plot_data['hss'] = hss
     plot_data['pss'] = pss
@@ -512,21 +505,20 @@ def bias_map():
     color = ['#af3547', '#c74651', '#dc5b5e', '#ea7972', '#f19580', '#f5ae8a', '#f7c69a', '#ffffff', '#ffffff', '#bbe3f0', '#95d8ee', '#62cdef', '#34c0ec', '#0cafe4', '#0094d2', '#0074bc']
     value = 'bias'
     jenis = 'BIAS'
-    status_update("Creating bias map")
-    plot_data = create_map(merged_df, value, jenis, color, levels, info)
-    ax = plot_data['ax']
-    fig = plot_data['fig']
-    status_update("Loading ocean depth layer")
-    hgt_data = get_hgt_data()
-    rasterio.plot.show(hgt_data['data'], ax=ax, extent=hgt_data['extent'], cmap='Blues_r')
-    status_update("Ocean depth layer loaded")
+    def add_hgt(fig, ax):
+        # The bias map always shows the ocean depth layer. create_map draws it
+        # when cfg.hgt is on (a second opaque copy would change no pixel);
+        # otherwise it is added here.
+        if not cfg.hgt:
+            status_update("Loading ocean depth layer")
+            show_hgt(ax)
+            status_update("Ocean depth layer loaded")
+        status_update("Saving bias map")
 
-    plot_data['ax'] = ax
-    status_update("Saving bias map")
-    buf = io.BytesIO()
-    fig.savefig(buf, format='png', dpi=200, transparent=True, bbox_inches='tight')
-    buf.seek(0)
-    plot_data['image'] = load_image_to_memory(buf)
+    status_update("Creating bias map")
+    # add_hgt runs inside create_map, just before its one save.
+    plot_data = create_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
+    fig = plot_data['fig']
     plt.close(fig)
     return plot_data
 

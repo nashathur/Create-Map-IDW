@@ -29,6 +29,7 @@ Create-Map-IDW/
 │   ├── status.py                  # Status callback system (for Colab output)
 │   ├── template.py                # Image template overlay composition
 │   ├── upload.py                  # Google Colab file upload handler
+│   ├── interp.py                  # Regular-grid interpolation, bit-identical to scipy RGI
 │   ├── utils.py                   # IDW math, data loaders, metrics, helpers
 │   ├── word.py                    # Word document generation (.docx)
 │   └── unused.py                  # Archived/deprecated code
@@ -50,6 +51,7 @@ Create-Map-IDW/
 | `processors.py` | ~416 | Map-type-specific data prep (`get_pch`, `get_psh`, etc.) |
 | `map_creation.py` | ~549 | Core map rendering: IDW raster + scatter plot variants |
 | `narasi.py` | ~852 | Gemini API captions, percentage computations, retries |
+| `interp.py` | ~140 | Gridded-data interpolation onto the fine grid (linear/nearest), bit-identical to scipy RGI |
 | `utils.py` | ~371 | IDW Numba kernel, data loaders, categorization, metrics |
 | `template.py` | ~350 | PNG template overlay composition with PIL |
 | `word.py` | ~245 | Jinja2 Word doc rendering via `docxtpl` |
@@ -231,6 +233,8 @@ The core spatial interpolation is in `utils.py:idw_numba()`:
 
 When modifying IDW logic, **test with actual station data** — Numba compilation happens on first call, which can be slow.
 
+Regular-grid (ECMWF) inputs go through `map_creation._interpolate_regular_grid()`, which uses `interp.interpolate_regular_grid()` for `linear` and `nearest` (per-axis lookups, no full query mesh) and scipy's `RegularGridInterpolator` for anything else (`cubic`). Its output must stay bit-identical to RGI (`tests/test_interp.py`): a 1-ulp change can flip a category at a bin edge. The caches (grid, interpolation lookups, clip union and mask) are listed with their keys in `static.py` above `_basemap_cache`.
+
 ---
 
 ## Verification Metrics
@@ -343,7 +347,7 @@ dev = ["pytest >= 7.0.0"]
 
 ## Testing
 
-`tests/test_narasi_word.py` covers `count_points`, the narration/table grouping, Gemini output checks (stubbed) and Word table merging: `python -m pytest tests`. Map rendering is still validated through the `execution_log.csv` history and manual notebook runs.
+`tests/test_narasi_word.py` covers `count_points`, the narration/table grouping, Gemini output checks (stubbed) and Word table merging: `python -m pytest tests`. `test_interp.py`, `test_perf_helpers.py` and `test_fallbacks.py` cover the rendering speed-ups: interpolation bit-identical to scipy, the cached clips, the HGT crop, and each old-library fallback matching the fast path. Map rendering is still validated through the `execution_log.csv` history and manual notebook runs.
 
 Category bins, labels and range text live in one place, `utils.CATEGORY_SCHEMES`; `count_points`, `narasi.py` and the Word table all read it.
 

@@ -11,6 +11,7 @@ import numpy as np
 import geopandas as gpd
 import rasterio
 import rasterio.plot
+from shapely.geometry import MultiPolygon, Polygon
 from thefuzz import process
 
 from .config import cfg, CACHE_DIR, STATIC_FILES
@@ -114,6 +115,24 @@ def font_path(font_style):
 # BASEMAP
 # =============================================================================
 
+# In-memory caches of the package, all per Python session:
+#
+# cache                                   key                           cleared by
+# static._basemap_cache                   (wilayah, include_others,     clear_basemap_cache()
+#                                          others_buffer_deg, simplify)
+#   basemap dict ['shp_main_union']       one per basemap (the union    with its basemap
+#                                          clip_points_to_region uses)
+#   basemap dict ['raster_clip_masks']    (height, width, transform)    with its basemap
+#                                          of the grid clipped by
+#                                          clip_raster_to_region
+# static._idkab_cache                     none (idkab.feather)          never (process lifetime)
+# static._hgt_cache (+ its 'range')       none (hgt1.tif)               never (process lifetime)
+# map_creation._grid_cache                shp_main.total_bounds         clear_spatial_cache()
+# interp._interp_cache                    method + digests of the       clear_spatial_cache()
+#                                          station and fine-grid axes   (or clear_interp_cache())
+# utils._df_prakiraan/_analisis_cache     none (the uploaded file)      clear_data_cache(), at
+#                                                                        the start of execute()
+#                                                                        except for HTH maps
 _basemap_cache = {}
 _idkab_cache = None
 _hgt_cache = None
@@ -269,6 +288,32 @@ def get_basemap(wilayah, include_others=True, others_buffer_deg=2.0, simplify_ot
     else:
         status_update("Using cached basemap")
     return _basemap_cache[cache_key]
+
+
+def clip_points_to_region(gdf, basemaps):
+    """gpd.clip(gdf, basemaps['shp_main']) with the shp_main union computed once.
+
+    gpd.clip dissolves the whole mask with union_all() on every call; this keeps
+    that union in the cached basemap dict and hands it to gpd.clip, which then
+    runs the same spatial-index query, so rows, order and values are identical.
+    """
+    shp_main = basemaps['shp_main']
+    if not (gdf.crs == shp_main.crs):  # keep gpd.clip's CRS-mismatch warning
+        return gpd.clip(gdf, shp_main)
+    union = basemaps.get('shp_main_union')
+    if union is None:
+        union = _union(shp_main.geometry)
+        basemaps['shp_main_union'] = union
+    if isinstance(union, (Polygon, MultiPolygon)):
+        return gpd.clip(gdf, union)
+    return gpd.clip(gdf, shp_main)  # e.g. a GeometryCollection union
+
+
+def _union(geoseries):
+    """The dissolve gpd.clip itself uses: union_all() (geopandas >= 1.0), else unary_union."""
+    if hasattr(geoseries, 'union_all'):
+        return geoseries.union_all()
+    return geoseries.unary_union
 
 
 def clear_basemap_cache():
