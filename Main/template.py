@@ -42,11 +42,8 @@ def draw_station_label(image, template_filename, text=None):
     draw = ImageDraw.Draw(image)
     draw.rectangle(layout['box'], fill='white')
     if text:
-        size = layout['size']
-        font = ImageFont.truetype(font_path('bold'), size=size)
-        while size > 12 and draw.textlength(text, font=font) > layout['max_width']:
-            size -= 1
-            font = ImageFont.truetype(font_path('bold'), size=size)
+        font = _get_scaled_font(text, font_path('bold'), layout['max_width'],
+                                min_size=12, max_size=layout['size'])
         draw.text((layout['x'], layout['baseline']), text, fill='black', font=font, anchor='ms')
     return image
 
