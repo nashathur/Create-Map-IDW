@@ -61,7 +61,7 @@ class cfg:
     create_word = False
     verif_mode = 'kuantitatif'    #kuantitatif or kualitatif
 
-    # Opt-in for hosted use (e.g. the Gradio Space); defaults keep Colab behaviour
+    # Opt-in for running outside the Colab notebook; defaults keep Colab behaviour
     ask_upload = True             # False: use cfg.file_* as set, no upload prompt
     output_dir = None             # Word/CSV output folder; None = /content or cwd
     kolom = None                  # value column of the main file; None = auto

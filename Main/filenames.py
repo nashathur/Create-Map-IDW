@@ -1,6 +1,6 @@
 # filenames.py
 """
-Detect maps from uploaded file names and columns (for the Gradio Space).
+Detect maps from uploaded file names and columns.
 
 Pure functions, no UI: parse_filename() reads one file, detect_maps() turns
 several parsed files into the maps they offer, with Verifikasi/Bias pairing.
