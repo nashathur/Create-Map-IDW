@@ -34,6 +34,7 @@ _RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) 
 _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
 from .config import cfg
+from .interp import interpolate_regular_grid, clear_interp_cache
 from .static import font_path, get_basemap, get_hgt_data, clip_to_main
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
@@ -384,6 +385,11 @@ def _interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method='
         ind = distance_transform_edt(mask, return_distances=False, return_indices=True)
         grid_values = grid_values[tuple(ind)]
 
+    if method in ('linear', 'nearest'):
+        # Same values as the RegularGridInterpolator below, bit for bit,
+        # without building the full query mesh (Main/interp.py).
+        return interpolate_regular_grid(unique_lat, unique_lon, grid_values, y_grid, x_grid, method)
+
     interpolator = RegularGridInterpolator(
         (unique_lat, unique_lon), grid_values,
         method=method, bounds_error=False, fill_value=np.nan
@@ -430,6 +436,7 @@ def _clip_to_main(data_array, basemaps):
 def clear_spatial_cache():
     global _grid_cache
     _grid_cache = {}
+    clear_interp_cache()
 
 
 # =============================================================================
