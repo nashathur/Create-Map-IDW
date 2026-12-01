@@ -425,9 +425,8 @@ def get_verif():
         ax.add_patch(Rectangle((rect_x, rect_y), width * 0.248582, height * 0.098, edgecolor='black', facecolor='white', fill=True, lw=4, zorder=10))
         status_update("Saving verification plot")
 
-    # One save at 100 dpi with the metric box; the map used to be saved at
-    # 200 dpi first and that image thrown away.
     status_update("Creating verification map")
+    # add_metrics runs inside create_map, just before its one save (at 100 dpi).
     plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
 
     del df_prakiraan, df_analisis, merged_df, gdf_merged, clipped_merged_df

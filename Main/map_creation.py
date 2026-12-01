@@ -450,7 +450,13 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     Interpolation method from cfg.interpolation_method.
     Supported: 'linear' (default), 'cubic', 'nearest'.
     Discrete fields (<=10 unique values) always use 'nearest'.
-    decorate(fig, ax) and dpi: see _finalize_map.
+
+    The map is drawn and saved to plot_data['image'] once, at `dpi`, in this order:
+    raster, region outline (plus the Probabilistik grid or the Bias colour bar),
+    extent, kabupaten labels, neighbouring regions, ocean depth layer (cfg.hgt),
+    lon/lat ticks, then decorate(fig, ax) if given, then the save. A caller that
+    adds its own artists (Verifikasi's metric box, Bias's ocean depth layer) passes
+    them as `decorate`, so they are in the one saved image.
     """
     if value not in df.columns:
         raise ValueError(
