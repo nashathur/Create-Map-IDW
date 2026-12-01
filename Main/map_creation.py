@@ -504,7 +504,11 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
 
     if 'spatial_ref' in clipped_data.coords:
         clipped_data = clipped_data.drop_vars('spatial_ref')
-    clipped_data.plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
+    # A nearest-neighbour image of the grid, not .plot()'s default pcolormesh:
+    # both colour each output pixel by the grid cell under its centre, so the
+    # saved pixels are the same, and the image draws much faster than a mesh
+    # of ~7 million quads. xarray applies the same levels/norm/cmap handling.
+    clipped_data.plot.imshow(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
     with _no_draw_idle(ax):
         ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
