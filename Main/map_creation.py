@@ -181,7 +181,7 @@ def _add_lonlat_ticks(ax, label_tick_fontsize=25, tick_width=3, tick_length=10, 
         spine.set_linewidth(4)
 
 
-def _show_hgt(ax, pad=8):
+def show_hgt(ax, pad=8):
     """Draw the ocean depth layer (hgt1.tif) on ax, cropped to the current view.
 
     The raster covers all of Indonesia; matplotlib colours and resamples the
@@ -298,7 +298,7 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
             ctx['others_shp'].plot(ax=ax, facecolor='0.8', edgecolor='k', zorder=1)
 
     if cfg.hgt:
-        _show_hgt(ax)
+        show_hgt(ax)
         status_update("Ocean depth layer loaded")
 
     if not cfg.png_only:

@@ -17,9 +17,8 @@ from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
-from .map_creation import create_map, _show_hgt
+from .map_creation import create_map, create_scatter_map, show_hgt
 from .status import update as status_update
-from .map_creation import create_map, create_scatter_map
 
 
 # =============================================================================
@@ -514,7 +513,7 @@ def bias_map():
             status_update("Saving bias map")
             return
         status_update("Loading ocean depth layer")
-        _show_hgt(ax)
+        show_hgt(ax)
         status_update("Ocean depth layer loaded")
         status_update("Saving bias map")
 

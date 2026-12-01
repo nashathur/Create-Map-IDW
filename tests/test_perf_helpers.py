@@ -175,7 +175,7 @@ def test_show_hgt_crop_renders_same_pixels(monkeypatch):
         ax.set_ylim(*ylim)
         ax.set_aspect('equal', 'box')
         if crop:
-            M._show_hgt(ax)
+            M.show_hgt(ax)
         else:
             rasterio.plot.show(data, ax=ax, extent=hgt['extent'], cmap='Blues_r')
         buf = io.BytesIO()
