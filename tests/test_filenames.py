@@ -1,4 +1,4 @@
-"""File-name detection, column choice and the opt-in cfg flags for the Space."""
+"""File-name detection, column choice and the opt-in cfg flags."""
 
 import pandas as pd
 import pytest
