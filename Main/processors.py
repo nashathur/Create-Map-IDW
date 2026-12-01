@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 from .config import cfg, CACHE_DIR
-from .static import get_basemap, redownload, clip_to_main
+from .static import get_basemap, redownload, clip_points_to_region
 from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
@@ -387,7 +387,7 @@ def get_verif():
         jenis = 'VERqual'
 
     gdf_merged = gpd.GeoDataFrame(merged_df, geometry=gpd.points_from_xy(merged_df.LON, merged_df.LAT), crs=shp_crs)
-    clipped_merged_df = clip_to_main(gdf_merged, basemaps)
+    clipped_merged_df = clip_points_to_region(gdf_merged, basemaps)
     if clipped_merged_df.empty:
         raise ValueError(
             f"Tidak ada titik data verifikasi yang berada dalam wilayah yang dipilih. "

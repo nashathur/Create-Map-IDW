@@ -272,7 +272,7 @@ def get_basemap(wilayah, include_others=True, others_buffer_deg=2.0, simplify_ot
     return _basemap_cache[cache_key]
 
 
-def clip_to_main(gdf, basemaps):
+def clip_points_to_region(gdf, basemaps):
     """gpd.clip(gdf, basemaps['shp_main']) with the shp_main union computed once.
 
     gpd.clip dissolves the whole mask with union_all() on every call; this keeps

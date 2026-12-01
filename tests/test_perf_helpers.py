@@ -54,11 +54,11 @@ def test_no_draw_idle_keeps_aspect_side_effect():
     plt.close(fig2)
 
 
-def test_clip_to_main_matches_gpd_clip():
+def test_clip_points_to_region_matches_gpd_clip():
     import geopandas as gpd
     import numpy as np
     from shapely.geometry import box
-    from Main.static import clip_to_main
+    from Main.static import clip_points_to_region
 
     shp = gpd.GeoDataFrame({'KABUPATEN': ['A', 'B']},
                            geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)], crs='EPSG:4326')
@@ -67,26 +67,26 @@ def test_clip_to_main_matches_gpd_clip():
     pts = gpd.GeoDataFrame({'v': np.arange(200)},
                            geometry=gpd.points_from_xy(xy[:, 0], xy[:, 1]), crs='EPSG:4326')
     basemaps = {'shp_main': shp}
-    first = clip_to_main(pts, basemaps)
+    first = clip_points_to_region(pts, basemaps)
     assert 'shp_main_union' in basemaps
-    again = clip_to_main(pts, basemaps)  # cached union
+    again = clip_points_to_region(pts, basemaps)  # cached union
     ref = gpd.clip(pts, shp)
     for got in (first, again):
         assert list(got.index) == list(ref.index)
         assert got.equals(ref)
 
 
-def test_clip_to_main_crs_mismatch_keeps_gpd_clip_warning():
+def test_clip_points_to_region_crs_mismatch_keeps_gpd_clip_warning():
     import geopandas as gpd
     import pytest
     from shapely.geometry import box
-    from Main.static import clip_to_main
+    from Main.static import clip_points_to_region
 
     shp = gpd.GeoDataFrame(geometry=[box(0, 0, 1, 1)], crs='EPSG:4326')
     pts = gpd.GeoDataFrame({'v': [1, 2]}, geometry=gpd.points_from_xy([0.5, 5], [0.5, 5]), crs='EPSG:3857')
     basemaps = {'shp_main': shp}
     with pytest.warns(UserWarning, match='CRS mismatch'):
-        got = clip_to_main(pts, basemaps)
+        got = clip_points_to_region(pts, basemaps)
     assert 'shp_main_union' not in basemaps
     with pytest.warns(UserWarning):
         assert got.equals(gpd.clip(pts, shp))
@@ -112,7 +112,7 @@ def _grid(values):
     return da
 
 
-def test_clip_to_main_raster_matches_rio_clip():
+def test_clip_raster_to_region_matches_rio_clip():
     import pytest
     import Main.map_creation as M
     if M._add_attrs_proj is None:
@@ -123,7 +123,7 @@ def test_clip_to_main_raster_matches_rio_clip():
     import xarray as xr
     from rioxarray.exceptions import NoDataInBounds
     from shapely.geometry import Polygon, box
-    from Main.map_creation import _clip_to_main
+    from Main.map_creation import clip_raster_to_region
 
     shp = gpd.GeoDataFrame({'KABUPATEN': ['A', 'B']}, crs='EPSG:4326', geometry=[
         Polygon([(130.5, -1.5), (132.2, -1.8), (131.4, 0.6)]), box(132.5, -0.5, 133.6, 0.4)])
@@ -133,15 +133,15 @@ def test_clip_to_main_raster_matches_rio_clip():
         vals = rng.random((61, 81))
         vals[5, 30] = np.nan
         da = _grid(vals)
-        xr.testing.assert_identical(_clip_to_main(da, basemaps), da.rio.clip(shp.geometry))
+        xr.testing.assert_identical(clip_raster_to_region(da, basemaps), da.rio.clip(shp.geometry))
     assert len(basemaps['raster_clip_masks']) == 1
 
     far = {'shp_main': gpd.GeoDataFrame(geometry=[box(10, 10, 11, 11)], crs='EPSG:4326')}
     with pytest.raises(NoDataInBounds):
-        _clip_to_main(_grid(rng.random((61, 81))), far)
+        clip_raster_to_region(_grid(rng.random((61, 81))), far)
 
 
-def test_clip_to_main_raster_fallback_without_private_helper(monkeypatch):
+def test_clip_raster_to_region_fallback_without_private_helper(monkeypatch):
     import geopandas as gpd
     import numpy as np
     import xarray as xr
@@ -152,7 +152,7 @@ def test_clip_to_main_raster_fallback_without_private_helper(monkeypatch):
     shp = gpd.GeoDataFrame(geometry=[box(130.5, -1.5, 132.2, 0.6)], crs='EPSG:4326')
     basemaps = {'shp_main': shp}
     da = _grid(np.random.default_rng(4).random((61, 81)))
-    xr.testing.assert_identical(M._clip_to_main(da, basemaps), da.rio.clip(shp.geometry))
+    xr.testing.assert_identical(M.clip_raster_to_region(da, basemaps), da.rio.clip(shp.geometry))
     assert 'raster_clip_masks' not in basemaps
 
 

@@ -22,7 +22,7 @@ import rasterio.windows
 from rasterio.features import geometry_mask
 from scipy.ndimage import gaussian_filter
 import matplotlib
-try:  # private rioxarray helper used by _clip_to_main; absent in some versions
+try:  # private rioxarray helper used by clip_raster_to_region; absent in some versions
     from rioxarray._spatial_utils import _add_attrs_proj
 except ImportError:
     _add_attrs_proj = None
@@ -35,7 +35,7 @@ _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
 from .config import cfg
 from .interp import interpolate_regular_grid, clear_interp_cache
-from .static import font_path, get_basemap, get_hgt_data, clip_to_main
+from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
 
@@ -259,7 +259,7 @@ def _prepare_map_context(df, value, jenis, info):
     else:
         gdf = df
 
-    clipped_gdf = clip_to_main(gdf, basemaps)
+    clipped_gdf = clip_points_to_region(gdf, basemaps)
     if clipped_gdf.empty:
         raise ValueError(
             f"Tidak ada titik data yang berada dalam wilayah '{nama_wilayah}'. "
@@ -399,7 +399,7 @@ def _interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method='
     query = np.column_stack((grid_lat_fine.ravel(), grid_lon_fine.ravel()))
     return interpolator(query).reshape(grid_lat_fine.shape)
 
-def _clip_to_main(data_array, basemaps):
+def clip_raster_to_region(data_array, basemaps):
     """data_array.rio.clip(shp_main.geometry), rasterizing the clip mask once per grid.
 
     rio.clip rasterizes the same shp_main geometry on every call (about 1.4 s
@@ -481,7 +481,7 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     
     data_array = fine['template'].copy(data=interpolated)
     data_array = data_array.rio.set_spatial_dims("lon", "lat", inplace=True)
-    clipped_data = _clip_to_main(data_array, ctx['basemaps'])
+    clipped_data = clip_raster_to_region(data_array, ctx['basemaps'])
     status_update("Interpolation complete")
 
     # ---- Colormap ----
