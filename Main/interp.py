@@ -13,7 +13,7 @@ except ImportError:
     evaluate_linear_2d = None
 
 
-_interp_cache = {}
+_interp_cache = {}  # listed with the package's other caches in static.py
 _ROWS_PER_CHUNK = 1024
 
 

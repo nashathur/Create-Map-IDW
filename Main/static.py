@@ -115,6 +115,24 @@ def font_path(font_style):
 # BASEMAP
 # =============================================================================
 
+# In-memory caches of the package, all per Python session:
+#
+# cache                                   key                           cleared by
+# static._basemap_cache                   (wilayah, include_others,     clear_basemap_cache()
+#                                          others_buffer_deg, simplify)
+#   basemap dict ['shp_main_union']       one per basemap (the union    with its basemap
+#                                          clip_points_to_region uses)
+#   basemap dict ['raster_clip_masks']    (height, width, transform)    with its basemap
+#                                          of the grid clipped by
+#                                          clip_raster_to_region
+# static._idkab_cache                     none (idkab.feather)          never (process lifetime)
+# static._hgt_cache (+ its 'range')       none (hgt1.tif)               never (process lifetime)
+# map_creation._grid_cache                shp_main.total_bounds         clear_spatial_cache()
+# interp._interp_cache                    method + digests of the       clear_spatial_cache()
+#                                          station and fine-grid axes   (or clear_interp_cache())
+# utils._df_prakiraan/_analisis_cache     none (the uploaded file)      clear_data_cache(), at
+#                                                                        the start of execute()
+#                                                                        except for HTH maps
 _basemap_cache = {}
 _idkab_cache = None
 _hgt_cache = None

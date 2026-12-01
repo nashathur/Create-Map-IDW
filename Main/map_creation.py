@@ -337,7 +337,7 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
 # GRID INTERPOLATION (raster-specific)
 # =============================================================================
 
-_grid_cache = {}
+_grid_cache = {}  # every cache of the package is listed in static.py, above _basemap_cache
 
 
 def _get_fine_grid(shp_main, shp_crs):

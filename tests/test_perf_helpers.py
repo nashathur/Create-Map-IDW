@@ -192,3 +192,19 @@ def test_show_hgt_crop_renders_same_pixels(monkeypatch):
     with plt.rc_context({'image.origin': 'lower'}):
         xlim, ylim = (120.3, 127.9), (-6.1, 1.7)
         assert np.array_equal(render(True, xlim, ylim), render(False, xlim, ylim))
+
+
+def test_clear_functions_empty_their_caches():
+    import numpy as np
+    import Main.static as S
+    import Main.map_creation as M
+    from Main import interp
+
+    S._basemap_cache[('x', True, 2.0, True)] = {'shp_main_union': 'U', 'raster_clip_masks': {1: 2}}
+    M._grid_cache[(0, 0, 1, 1)] = {}
+    interp.interpolate_regular_grid(np.array([0., 1.]), np.array([0., 1.]), np.ones((2, 2)),
+                                    np.array([.5]), np.array([.5]), 'linear')
+    S.clear_basemap_cache()  # the union and clip masks live in the basemap dicts it drops
+    assert S._basemap_cache == {}
+    M.clear_spatial_cache()
+    assert M._grid_cache == {} and interp._interp_cache == {}
