@@ -202,6 +202,15 @@ def show_hgt(ax, pad=8):
     res_x, res_y = (right - left) / nx, (top - bottom) / ny
     x0, x1 = sorted(ax.get_xlim())
     y0, y1 = sorted(ax.get_ylim())
+    # When the view shrinks the raster, matplotlib's resampling filter reads up to
+    # 4 output pixels (filterrad) past each edge, i.e. 4 x the shrink factor in
+    # source pixels; the pad must cover that. The shrink factor is bounded by
+    # assuming a save at 72 dpi or more (the package saves at 100 or 200).
+    pos = ax.get_position()
+    fig_w, fig_h = ax.figure.get_size_inches()
+    shrink = max((x1 - x0) / res_x / max(pos.width * fig_w * 72, 1),
+                 (y1 - y0) / res_y / max(pos.height * fig_h * 72, 1), 1.0)
+    pad = max(pad, int(np.ceil(4 * shrink)) + 2)
     c0 = max(int(np.floor((x0 - left) / res_x)) - pad, 0)
     c1 = min(int(np.ceil((x1 - left) / res_x)) + pad, nx)
     r0 = max(int(np.floor((top - y1) / res_y)) - pad, 0)

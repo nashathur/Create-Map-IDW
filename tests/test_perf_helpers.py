@@ -208,3 +208,34 @@ def test_clear_functions_empty_their_caches():
     assert S._basemap_cache == {}
     M.clear_spatial_cache()
     assert M._grid_cache == {} and interp._interp_cache == {}
+
+
+def test_show_hgt_crop_wide_view_with_downsampling_filter(monkeypatch):
+    # A view that shrinks the raster ~8x and a filter with a 4-pixel radius: the crop's pad
+    # must hold every source pixel the filter reads, or edge pixels differ from the full draw.
+    import io
+    import numpy as np
+    import rasterio.plot
+    from PIL import Image
+    import Main.map_creation as M
+
+    rng = np.random.default_rng(8)
+    data = (rng.random((2000, 5000)) * 6000 - 5000).astype(np.int16)
+    hgt = {'data': data, 'extent': (100.0, 150.0, -10.0, 10.0)}
+    monkeypatch.setattr(M, 'get_hgt_data', lambda: hgt)
+
+    def render(crop):
+        with plt.rc_context({'image.interpolation': 'lanczos'}):
+            fig, ax = plt.subplots(figsize=(4, 4))
+            ax.set_xlim(104.0, 146.0)
+            ax.set_ylim(-8.0, 8.0)
+            if crop:
+                M.show_hgt(ax)
+            else:
+                rasterio.plot.show(data, ax=ax, extent=hgt['extent'], cmap='Blues_r')
+            buf = io.BytesIO()
+            fig.savefig(buf, format='png', dpi=100, transparent=True, bbox_inches='tight')
+            plt.close(fig)
+        return np.asarray(Image.open(buf))
+
+    assert np.array_equal(render(True), render(False))
