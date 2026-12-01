@@ -31,6 +31,7 @@ except ImportError:
 # where that was checked pixel-identical to the pcolormesh (3.11.x); older ones
 # keep the mesh.
 _RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) >= (3, 11)
+_IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
 from .config import cfg
 from .static import font_path, get_basemap, get_hgt_data, clip_to_main
@@ -516,7 +517,10 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     # both colour each output pixel by the grid cell under its centre, so the
     # saved pixels are the same, and the image draws much faster than a mesh
     # of ~7 million quads. xarray applies the same levels/norm/cmap handling.
-    plot = clipped_data.plot.imshow if _RASTER_AS_IMAGE else clipped_data.plot
+    # A small grid (one city: ~20 thousand cells) stays a mesh: enlarging an
+    # image to the 4000 px output costs more than drawing that few quads.
+    as_image = _RASTER_AS_IMAGE and clipped_data.size >= _IMAGE_MIN_CELLS
+    plot = clipped_data.plot.imshow if as_image else clipped_data.plot
     plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
     with _no_draw_idle(ax):
         ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
