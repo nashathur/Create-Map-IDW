@@ -76,6 +76,30 @@ def test_clip_to_main_matches_gpd_clip():
         assert got.equals(ref)
 
 
+def test_clip_to_main_crs_mismatch_keeps_gpd_clip_warning():
+    import geopandas as gpd
+    import pytest
+    from shapely.geometry import box
+    from Main.static import clip_to_main
+
+    shp = gpd.GeoDataFrame(geometry=[box(0, 0, 1, 1)], crs='EPSG:4326')
+    pts = gpd.GeoDataFrame({'v': [1, 2]}, geometry=gpd.points_from_xy([0.5, 5], [0.5, 5]), crs='EPSG:3857')
+    basemaps = {'shp_main': shp}
+    with pytest.warns(UserWarning, match='CRS mismatch'):
+        got = clip_to_main(pts, basemaps)
+    assert 'shp_main_union' not in basemaps
+    with pytest.warns(UserWarning):
+        assert got.equals(gpd.clip(pts, shp))
+
+
+def test_union_falls_back_to_unary_union():
+    from Main.static import _union
+
+    class OldSeries:  # geopandas < 1.0 has no union_all
+        unary_union = 'U'
+    assert _union(OldSeries()) == 'U'
+
+
 
 def _grid(values):
     import numpy as np
@@ -89,6 +113,10 @@ def _grid(values):
 
 
 def test_clip_to_main_raster_matches_rio_clip():
+    import pytest
+    import Main.map_creation as M
+    if M._add_attrs_proj is None:
+        pytest.skip('this rioxarray has no _add_attrs_proj: only the fallback path runs')
     import geopandas as gpd
     import numpy as np
     import pytest
@@ -111,6 +139,21 @@ def test_clip_to_main_raster_matches_rio_clip():
     far = {'shp_main': gpd.GeoDataFrame(geometry=[box(10, 10, 11, 11)], crs='EPSG:4326')}
     with pytest.raises(NoDataInBounds):
         _clip_to_main(_grid(rng.random((61, 81))), far)
+
+
+def test_clip_to_main_raster_fallback_without_private_helper(monkeypatch):
+    import geopandas as gpd
+    import numpy as np
+    import xarray as xr
+    from shapely.geometry import box
+    import Main.map_creation as M
+
+    monkeypatch.setattr(M, '_add_attrs_proj', None)
+    shp = gpd.GeoDataFrame(geometry=[box(130.5, -1.5, 132.2, 0.6)], crs='EPSG:4326')
+    basemaps = {'shp_main': shp}
+    da = _grid(np.random.default_rng(4).random((61, 81)))
+    xr.testing.assert_identical(M._clip_to_main(da, basemaps), da.rio.clip(shp.geometry))
+    assert 'raster_clip_masks' not in basemaps
 
 
 def test_show_hgt_crop_renders_same_pixels(monkeypatch):
@@ -143,4 +186,9 @@ def test_show_hgt_crop_renders_same_pixels(monkeypatch):
     for xlim, ylim in (((120.3, 127.9), (-6.1, 1.7)),   # inside
                        ((97.0, 104.0), (-23.0, -16.0)),  # over a corner
                        ((160.0, 170.0), (20.0, 30.0))):  # outside: whole array
+        assert np.array_equal(render(True, xlim, ylim), render(False, xlim, ylim))
+
+    # A notebook that set image.origin='lower' gets the whole raster, as before.
+    with plt.rc_context({'image.origin': 'lower'}):
+        xlim, ylim = (120.3, 127.9), (-6.1, 1.7)
         assert np.array_equal(render(True, xlim, ylim), render(False, xlim, ylim))

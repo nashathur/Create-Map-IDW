@@ -279,13 +279,23 @@ def clip_to_main(gdf, basemaps):
     that union in the cached basemap dict and hands it to gpd.clip, which then
     runs the same spatial-index query, so rows, order and values are identical.
     """
+    shp_main = basemaps['shp_main']
+    if not (gdf.crs == shp_main.crs):  # keep gpd.clip's CRS-mismatch warning
+        return gpd.clip(gdf, shp_main)
     union = basemaps.get('shp_main_union')
     if union is None:
-        union = basemaps['shp_main'].geometry.union_all()
+        union = _union(shp_main.geometry)
         basemaps['shp_main_union'] = union
     if isinstance(union, (Polygon, MultiPolygon)):
         return gpd.clip(gdf, union)
-    return gpd.clip(gdf, basemaps['shp_main'])  # e.g. a GeometryCollection union
+    return gpd.clip(gdf, shp_main)  # e.g. a GeometryCollection union
+
+
+def _union(geoseries):
+    """The dissolve gpd.clip itself uses: union_all() (geopandas >= 1.0), else unary_union."""
+    if hasattr(geoseries, 'union_all'):
+        return geoseries.union_all()
+    return geoseries.unary_union
 
 
 def clear_basemap_cache():

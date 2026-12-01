@@ -21,6 +21,16 @@ import rasterio.plot
 import rasterio.windows
 from rasterio.features import geometry_mask
 from scipy.ndimage import gaussian_filter
+import matplotlib
+try:  # private rioxarray helper used by _clip_to_main; absent in some versions
+    from rioxarray._spatial_utils import _add_attrs_proj
+except ImportError:
+    _add_attrs_proj = None
+
+# The grid is drawn as a nearest-neighbour image only on the matplotlib versions
+# where that was checked pixel-identical to the pcolormesh (3.11.x); older ones
+# keep the mesh.
+_RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) >= (3, 11)
 
 from .config import cfg
 from .static import font_path, get_basemap, get_hgt_data, clip_to_main
@@ -194,7 +204,9 @@ def _show_hgt(ax, pad=8):
     c1 = min(int(np.ceil((x1 - left) / res_x)) + pad, nx)
     r0 = max(int(np.floor((top - y1) / res_y)) - pad, 0)
     r1 = min(int(np.ceil((top - y0) / res_y)) + pad, ny)
-    if c1 <= c0 or r1 <= r0:  # view outside the raster: draw it whole, as before
+    # View outside the raster, or rows not top-down (a notebook set image.origin):
+    # draw it whole, as before.
+    if c1 <= c0 or r1 <= r0 or matplotlib.rcParams['image.origin'] != 'upper':
         return rasterio.plot.show(data, ax=ax, extent=hgt['extent'], cmap='Blues_r')
     extent = (left + c0 * res_x, left + c1 * res_x, top - r1 * res_y, top - r0 * res_y)
     return rasterio.plot.show(data[r0:r1, c0:c1], ax=ax, extent=extent, cmap='Blues_r',
@@ -389,10 +401,6 @@ def _clip_to_main(data_array, basemaps):
     rioxarray's own clip applies them (where, isel_window, astype, attrs), so the
     result is identical. Anything outside that simple case goes to rio.clip.
     """
-    try:
-        from rioxarray._spatial_utils import _add_attrs_proj
-    except ImportError:  # private helper moved: fall back to the library call
-        _add_attrs_proj = None
     nodata = data_array.rio.nodata
     if _add_attrs_proj is None or (nodata is not None and not np.isnan(nodata)):
         return data_array.rio.clip(basemaps['shp_main'].geometry)
@@ -508,7 +516,8 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     # both colour each output pixel by the grid cell under its centre, so the
     # saved pixels are the same, and the image draws much faster than a mesh
     # of ~7 million quads. xarray applies the same levels/norm/cmap handling.
-    clipped_data.plot.imshow(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
+    plot = clipped_data.plot.imshow if _RASTER_AS_IMAGE else clipped_data.plot
+    plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
     with _no_draw_idle(ax):
         ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
