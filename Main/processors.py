@@ -507,19 +507,17 @@ def bias_map():
     value = 'bias'
     jenis = 'BIAS'
     def add_hgt(fig, ax):
-        # create_map already drew the layer when cfg.hgt is on; the second,
-        # identical opaque copy on top of it changed no pixel, so it is skipped.
-        if cfg.hgt:
-            status_update("Saving bias map")
-            return
-        status_update("Loading ocean depth layer")
-        show_hgt(ax)
-        status_update("Ocean depth layer loaded")
+        # The bias map always shows the ocean depth layer. create_map draws it
+        # when cfg.hgt is on (a second opaque copy would change no pixel);
+        # otherwise it is added here.
+        if not cfg.hgt:
+            status_update("Loading ocean depth layer")
+            show_hgt(ax)
+            status_update("Ocean depth layer loaded")
         status_update("Saving bias map")
 
-    # One save with the ocean depth layer added; the map used to be saved once
-    # without it first and that image thrown away.
     status_update("Creating bias map")
+    # add_hgt runs inside create_map, just before its one save.
     plot_data = create_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
     fig = plot_data['fig']
     plt.close(fig)
