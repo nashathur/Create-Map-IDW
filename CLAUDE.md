@@ -4,7 +4,7 @@ This file describes the codebase structure, conventions, and development workflo
 
 ## Project Overview
 
-**Create-Map-IDW** is a Python package for automated weather map generation, developed for BMKG (Badan Meteorologi, Klimatologi, dan Geofisika) — specifically the Papua Barat and Papua Barat Daya regional offices. It is designed to run in **Google Colab** and produces publication-ready weather maps using IDW (Inverse Distance Weighting) spatial interpolation.
+**Create-Map-IDW** is a Python package for automated weather map generation, developed for BMKG (Badan Meteorologi, Klimatologi, dan Geofisika) — specifically the Papua Barat and Papua Barat Daya regional offices. It is designed to run in **Google Colab** and produces publication-ready weather maps using PCHIP spatial interpolation (the package name still says IDW, its original method).
 
 - **Package name:** `create-map-idw`
 - **Version:** 1.0.0
@@ -22,15 +22,14 @@ Create-Map-IDW/
 │   ├── __init__.py                # Public API, execute() entry point
 │   ├── config.py                  # Global cfg class + static file URLs
 │   ├── logger.py                  # GitHub API execution logging
-│   ├── map_creation.py            # Core map rendering (IDW raster, scatter)
+│   ├── map_creation.py            # Core map rendering (PCHIP raster, scatter)
 │   ├── narasi.py                  # AI-generated captions via Gemini API
 │   ├── processors.py              # Per-map-type data processors
 │   ├── static.py                  # Static file downloads and basemap caching
 │   ├── status.py                  # Status callback system (for Colab output)
 │   ├── template.py                # Image template overlay composition
 │   ├── upload.py                  # Google Colab file upload handler
-│   ├── interp.py                  # Regular-grid interpolation, bit-identical to scipy RGI
-│   ├── utils.py                   # IDW math, data loaders, metrics, helpers
+│   ├── utils.py                   # Data loaders, metrics, helpers
 │   ├── word.py                    # Word document generation (.docx)
 │   └── unused.py                  # Archived/deprecated code
 ├── Prakiraan.ipynb                # Google Colab notebook for end users
@@ -49,10 +48,9 @@ Create-Map-IDW/
 | `__init__.py` | ~150 | Package exports; `execute()` orchestration |
 | `config.py` | ~70 | Global `cfg` class, static file URLs, Gemini key |
 | `processors.py` | ~416 | Map-type-specific data prep (`get_pch`, `get_psh`, etc.) |
-| `map_creation.py` | ~549 | Core map rendering: IDW raster + scatter plot variants |
+| `map_creation.py` | ~549 | Core map rendering: PCHIP raster + scatter plot variants |
 | `narasi.py` | ~852 | Gemini API captions, percentage computations, retries |
-| `interp.py` | ~140 | Gridded-data interpolation onto the fine grid (linear/nearest), bit-identical to scipy RGI |
-| `utils.py` | ~371 | IDW Numba kernel, data loaders, categorization, metrics |
+| `utils.py` | ~371 | Data loaders, categorization, metrics |
 | `template.py` | ~350 | PNG template overlay composition with PIL |
 | `word.py` | ~245 | Jinja2 Word doc rendering via `docxtpl` |
 | `static.py` | ~258 | Download static files from GitHub releases, basemap cache |
@@ -222,18 +220,16 @@ Static files are downloaded from GitHub releases. The cache directory is resolve
 
 ---
 
-## IDW Interpolation
+## Interpolation (PCHIP)
 
-The core spatial interpolation is in `utils.py:idw_numba()`:
+Every raster map is PCHIP (monotone piecewise cubic Hermite, scipy `PchipInterpolator`), in `map_creation._interpolate_grid()`. There is no other method and no setting, by the user's choice (2026-12-02). Why PCHIP: the maps must be smooth, and holdout tests on 20 real files (PCH ensMean, SPI, 6 probabilistic, 12 normal months; rebuild every other 0.05 deg point) gave it the best category hits of the plain methods (~94.5%; bilinear 93.8%, IDW k=12 p=2 89.8% and bumpy), with no overshoot (bicubic gave negative rain and probabilities > 100). Slope variants from the literature (Steffen, Hyman, Huynh, ENO-Hermite, power mean) gained at most 0.12 points, so plain scipy PCHIP was kept. IDW (ArcGIS Pro defaults) was tried and dropped for its bumps.
 
-- Uses `@njit(parallel=True)` from Numba for JIT-compiled parallel execution
-- Distance weighting: `w = 1 / (dist^power + 1e-10)` (epsilon prevents division by zero)
-- `power` parameter controls interpolation smoothness
-- Uses `scipy.spatial.KDTree` for efficient nearest-neighbor lookup before IDW
+- The points go on the grid of their unique LON/LAT values (`_points_to_grid`); cells with no point (sea, missing rows) take the nearest cell's value, so the coast leans on land values. The input is assumed gridded (BMKG 0.05 deg files).
+- Two separable passes, longitude then latitude, onto the fine grid. Each pixel stays within the four grid values around it (rain >= 0, probabilities 0-100) and a pixel on a grid point returns that point's value. Pixels past the outermost points take the edge value.
+- Fields with <= 10 distinct values (category codes, e.g. Verifikasi) take the nearest grid point's value: blending codes would make categories no point has.
+- `tests/test_interp.py` covers it (scipy `RegularGridInterpolator(method="pchip")` match, cell bounds, exact on points, nearest for codes, gaps, NaN, one row).
 
-When modifying IDW logic, **test with actual station data** — Numba compilation happens on first call, which can be slow.
-
-Regular-grid (ECMWF) inputs go through `map_creation._interpolate_regular_grid()`, which uses `interp.interpolate_regular_grid()` for `linear` and `nearest` (per-axis lookups, no full query mesh) and scipy's `RegularGridInterpolator` for anything else (`cubic`). Its output must stay bit-identical to RGI (`tests/test_interp.py`): a 1-ulp change can flip a category at a bin edge. The caches (grid, interpolation lookups, clip union and mask) are listed with their keys in `static.py` above `_basemap_cache`.
+The caches (grid, clip union and mask) are listed with their keys in `static.py` above `_basemap_cache`.
 
 ---
 
@@ -329,10 +325,9 @@ pandas >= 1.5.0        # DataFrame operations
 numpy >= 1.21.0        # Numerical arrays
 geopandas >= 0.12.0    # Geospatial shapefiles
 matplotlib >= 3.5.0    # Map visualization
-scipy >= 1.9.0         # KDTree, interpolation
+scipy >= 1.9.0         # PCHIP interpolation, nearest fill
 rioxarray >= 0.13.0    # GeoTIFF raster handling
 thefuzz >= 0.22.0      # Fuzzy string matching
-numba >= 0.56.0        # JIT-compiled IDW kernel
 Pillow >= 9.0.0        # Image composition
 openpyxl >= 3.0.0      # Excel file I/O
 pyarrow >= 10.0.0      # Feather file I/O
@@ -347,7 +342,7 @@ dev = ["pytest >= 7.0.0"]
 
 ## Testing
 
-`tests/test_narasi_word.py` covers `count_points`, the narration/table grouping, Gemini output checks (stubbed) and Word table merging: `python -m pytest tests`. `test_interp.py`, `test_perf_helpers.py` and `test_fallbacks.py` cover the rendering speed-ups: interpolation bit-identical to scipy, the cached clips, the HGT crop, and each old-library fallback matching the fast path. Map rendering is still validated through the `execution_log.csv` history and manual notebook runs.
+`tests/test_narasi_word.py` covers `count_points`, the narration/table grouping, Gemini output checks (stubbed) and Word table merging: `python -m pytest tests`. `test_interp.py` covers the PCHIP interpolation (scipy match, bounds, nearest for codes); `test_perf_helpers.py` and `test_fallbacks.py` cover the rendering speed-ups: the cached clips, the HGT crop, and each old-library fallback matching the fast path. Map rendering is still validated through the `execution_log.csv` history and manual notebook runs.
 
 Category bins, labels and range text live in one place, `utils.CATEGORY_SCHEMES`; `count_points`, `narasi.py` and the Word table all read it.
 
@@ -378,16 +373,14 @@ pip install -e .
 
 ## Common Gotchas
 
-1. **Numba JIT warm-up:** The first call to `idw_numba()` compiles the function — expect a delay on first execution per session.
+1. **`cfg.png_only = True`** disables `cfg.hgt` automatically, skips template overlay, and skips Word generation.
 
-2. **`cfg.png_only = True`** disables `cfg.hgt` automatically, skips template overlay, and skips Word generation.
+2. **Probabilistik maps** return a nested dict with 6 sub-maps (`result_b50` through `result_a150`). The `overlay_image()` and `_export_csv()` functions handle this case differently from other map types.
 
-3. **Probabilistik maps** return a nested dict with 6 sub-maps (`result_b50` through `result_a150`). The `overlay_image()` and `_export_csv()` functions handle this case differently from other map types.
+3. **Region name in `cfg.wilayah`** can be a comma-separated list of provinces and/or districts. Fuzzy matching handles minor name variants. Use exact or near-exact Indonesian geographic names.
 
-4. **Region name in `cfg.wilayah`** can be a comma-separated list of provinces and/or districts. Fuzzy matching handles minor name variants. Use exact or near-exact Indonesian geographic names.
+4. **`cfg.tipe_peta`** is a list (not a string). The calling notebook loops over this list and calls `execute()` once per type.
 
-5. **`cfg.tipe_peta`** is a list (not a string). The calling notebook loops over this list and calls `execute()` once per type.
+5. **Static files** are cached to `/content/static_data`. On a fresh Colab runtime, `download_static_files()` re-downloads everything. If a file is corrupted, `redownload()` in `static.py` handles it.
 
-6. **Static files** are cached to `/content/static_data`. On a fresh Colab runtime, `download_static_files()` re-downloads everything. If a file is corrupted, `redownload()` in `static.py` handles it.
-
-7. **Data column flexibility:** Prakiraan data may use either `CH` or `VAL` for forecast values. Always check for both columns in order (`CH` first, then `VAL`).
+6. **Data column flexibility:** Prakiraan data may use either `CH` or `VAL` for forecast values. Always check for both columns in order (`CH` first, then `VAL`).

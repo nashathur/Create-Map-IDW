@@ -2,152 +2,88 @@ import numpy as np
 import pytest
 from scipy.interpolate import RegularGridInterpolator
 
-from Main.interp import clear_interp_cache, interpolate_regular_grid
+from Main.map_creation import _interpolate_grid
 
 
-def rgi_reference(lat, lon, values, y, x, method):
-    interp = RegularGridInterpolator(
-        (lat, lon), values, method=method, bounds_error=False, fill_value=np.nan
-    )
-    lat2d, lon2d = np.meshgrid(y, x, indexing="ij")
-    return interp(np.column_stack((lat2d.ravel(), lon2d.ravel()))).reshape(lat2d.shape)
+def _grid_points(nx=9, ny=7, seed=0, step=0.05):
+    """Points on a regular grid (as the ECMWF files are), flattened like a DataFrame."""
+    rng = np.random.default_rng(seed)
+    ux, uy = 130 + step * np.arange(nx), -2 + step * np.arange(ny)
+    g = rng.uniform(0, 600, (ny, nx))
+    g[2, 3] = 0.0                                    # dry cell next to wet ones
+    g[4, 5] = 900.0                                  # a spike
+    X, Y = np.meshgrid(ux, uy)
+    return ux, uy, g, X.ravel(), Y.ravel(), g.ravel().copy()
 
 
-def assert_same(lat, lon, values, y, x, method):
-    expected = rgi_reference(lat, lon, values, y, x, method)
-    actual = interpolate_regular_grid(lat, lon, values, y, x, method)
-    assert actual.shape == expected.shape
-    assert actual.dtype == expected.dtype
-    assert np.array_equal(actual, expected, equal_nan=True)
+def test_matches_scipy_pchip():
+    ux, uy, g, lon, lat, val = _grid_points()
+    x, y = np.linspace(ux[0], ux[-1], 41), np.linspace(uy[0], uy[-1], 29)
+    got = _interpolate_grid(lon, lat, val, x, y)
+    Y, X = np.meshgrid(y, x, indexing="ij")
+    want = RegularGridInterpolator((uy, ux), g, method="pchip")(np.column_stack([Y.ravel(), X.ravel()]))
+    np.testing.assert_allclose(got, want.reshape(Y.shape), rtol=1e-5, atol=1e-3)
 
 
-@pytest.mark.parametrize("method", ["linear", "nearest"])
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_random_irregular_axes(method, dtype):
-    rng = np.random.default_rng(90210)
-    lat = np.cumsum(rng.uniform(.2, 1.5, 7))
-    lon = np.cumsum(rng.uniform(.1, 2.0, 9))
-    values = rng.normal(size=(len(lat), len(lon))).astype(dtype)
-    y = np.linspace(lat[0] - .1, lat[-1] + .1, 43)
-    x = np.linspace(lon[0] - .1, lon[-1] + .1, 51)
-    assert_same(lat, lon, values, y, x, method)
+def test_stays_inside_each_cell_and_exact_on_points():
+    ux, uy, g, lon, lat, val = _grid_points(nx=12, ny=10, seed=1)
+    x, y = np.linspace(ux[0], ux[-1], 111), np.linspace(uy[0], uy[-1], 91)
+    got = _interpolate_grid(lon, lat, val, x, y)
+    # every pixel lies within the four grid values around it: no negative rain, no prob > 100
+    i = np.clip(np.searchsorted(uy, y, side="right") - 1, 0, len(uy) - 2)
+    j = np.clip(np.searchsorted(ux, x, side="right") - 1, 0, len(ux) - 2)
+    corners = np.stack([g[i][:, j], g[i + 1][:, j], g[i][:, j + 1], g[i + 1][:, j + 1]])
+    assert (got >= corners.min(0) - 1e-3).all() and (got <= corners.max(0) + 1e-3).all()
+    assert got.min() >= 0
+    # a pixel on a point keeps its value exactly, even on a bin edge
+    val[:] = 100.0
+    val[0] = 50.0
+    on = _interpolate_grid(lon, lat, val, ux, uy)
+    assert on[0, 0] == 50.0 and on[3, 4] == 100.0
 
 
-@pytest.mark.parametrize("method", ["linear", "nearest"])
-def test_nodes_midpoints_edges_and_outside(method):
-    lat = np.array([-2., -.3, 1.4])
-    lon = np.array([10., 10.7, 13.])
-    values = np.array([[0., 100., 300.], [500., 100., 0.], [300., 500., 100.]], dtype=np.float32)
-    y = np.array([-2., -1.15, -.3, .55, 1.4, -2.0001, 1.4001, -8.])
-    x = np.array([10., 10.35, 10.7, 11.85, 13., 9.9999, 13.0001, 30.])
-    assert_same(lat, lon, values, y, x, method)
-    actual = interpolate_regular_grid(lat, lon, values, y, x, method)
-    assert np.isnan(actual[-1]).all()
-    assert np.isnan(actual[:, -1]).all()
+def test_discrete_takes_nearest_code():
+    lon = np.array([0.0, 1.0, 0.0, 1.0])
+    lat = np.array([0.0, 0.0, 1.0, 1.0])
+    val = np.array([1.0, 2.0, 3.0, 4.0])
+    got = _interpolate_grid(lon, lat, val, np.array([0.1, 0.4, 0.9]), np.array([0.2, 0.8]), discrete=True)
+    np.testing.assert_array_equal(got, [[1, 1, 2], [3, 3, 4]])
 
 
-@pytest.mark.parametrize("method", ["linear", "nearest"])
-def test_category_values_and_interpolated_boundaries(method):
-    lat = np.array([0., 2.])
-    lon = np.array([0., 2.])
-    # The affine plane gives 0, 100, 300, and 500 at selected query points.
-    values = np.array([[0., 200.], [300., 500.]], dtype=np.float64)
-    y = np.array([0., 2 / 3, 2.])
-    x = np.array([0., 1., 2.])
-    assert_same(lat, lon, values, y, x, method)
+def test_discrete_matches_scipy_nearest_on_uneven_axes_and_ties():
+    ux = np.array([0.0, 0.05, 0.25, 0.30])            # a skipped stretch makes the axis uneven
+    uy = np.array([-0.25, -0.05, 0.0])
+    g = np.arange(12.0).reshape(3, 4)
+    X, Y = np.meshgrid(ux, uy)
+    x = np.concatenate([np.linspace(-0.1, 0.4, 51), [0.025, 0.15, 0.275]])   # midpoints too
+    y = np.concatenate([np.linspace(-0.3, 0.1, 41), [-0.15, -0.025]])
+    got = _interpolate_grid(X.ravel(), Y.ravel(), g.ravel(), x, y, discrete=True)
+    Yq, Xq = np.meshgrid(np.clip(y, uy[0], uy[-1]), np.clip(x, ux[0], ux[-1]), indexing="ij")
+    want = RegularGridInterpolator((uy, ux), g, method="nearest")(np.column_stack([Yq.ravel(), Xq.ravel()]))
+    np.testing.assert_array_equal(got, want.reshape(Yq.shape))
 
 
-@pytest.mark.parametrize("method", ["linear", "nearest"])
-def test_two_node_axis_and_single_row_query(method):
-    lat = np.array([-1., 1.])
-    lon = np.array([20., 21., 24.])
-    values = np.arange(6, dtype=np.float32).reshape(2, 3)
-    assert_same(lat, lon, values, np.array([0.]), np.array([20., 20.5, 22.5]), method)
+def test_discrete_row_without_values_is_filled_not_dropped():
+    lon, lat = np.zeros(3), np.array([0.0, 0.05, 0.10])
+    val = np.array([1.0, np.nan, 2.0])               # the middle row has no value
+    got = _interpolate_grid(lon, lat, val, np.array([0.0]), np.array([0.04, 0.06]), discrete=True)
+    assert got[0, 0] == got[1, 0]                    # both pixels fall in the filled middle row
 
 
-@pytest.mark.parametrize("method", ["linear", "nearest"])
-def test_singleton_axis_matches_rgi(method):
-    lat = np.array([0.])
-    lon = np.array([20., 21.])
-    values = np.array([[5., 10.]], dtype=np.float32)
-    assert_same(lat, lon, values, np.array([-1., 0., 1.]), np.array([20., 20.5]), method)
+def test_gaps_nan_points_and_edges():
+    ux, uy, g, lon, lat, val = _grid_points()
+    val[:9] = np.nan                                  # a sea row: filled from the nearest land cell
+    lon[20] = np.nan                                  # a point without coordinates is left out
+    keep = ~((lat == uy[3]) & (lon < ux[4]))          # part of a row missing from the file
+    got = _interpolate_grid(lon[keep], lat[keep], val[keep], np.linspace(129.9, 130.5, 30),
+                            np.linspace(-2.1, -1.6, 20))
+    assert np.isfinite(got).all()
+    # pixels past the outermost points take the edge value
+    assert got[0, 0] == pytest.approx(g[1, 0], rel=1e-6)
 
 
-@pytest.mark.parametrize("method", ["linear", "nearest"])
-def test_realistic_geographic_grid(method):
-    lat = np.round(np.arange(-4.5, .0001, .05), 10)
-    lon = np.round(np.arange(129., 136.0001, .05), 10)
-    rng = np.random.default_rng(81)
-    values = rng.uniform(0, 700, size=(len(lat), len(lon))).astype(np.float32)
-    step = .0021648361216
-    y = np.arange(-4.3, .9 + step / 2, step)
-    x = np.arange(129.3, 135.3 + step / 2, step)
-    assert_same(lat, lon, values, y, x, method)
-
-
-def test_cache_repeat_and_clear():
-    lat = np.array([0., 1.])
-    lon = np.array([0., 1.])
-    values = np.array([[0., 100.], [300., 500.]], dtype=np.float32)
-    y, x = np.array([.1, .5]), np.array([.2, .5, .9])
-    clear_interp_cache()
-    first = interpolate_regular_grid(lat, lon, values, y, x, "linear")
-    second = interpolate_regular_grid(lat, lon, values, y, x, "linear")
-    assert np.array_equal(first, second, equal_nan=True)
-    from Main import interp
-    assert len(interp._interp_cache) == 1
-    clear_interp_cache()
-    assert len(interp._interp_cache) == 0
-
-
-def test_other_methods_fall_back_to_rgi():
-    lat = np.array([0., 1., 2., 3.])
-    lon = np.array([0., 1., 2., 3.])
-    values = np.arange(16., dtype=np.float32).reshape(4, 4)
-    assert_same(lat, lon, values, np.array([.3, 1.7]), np.array([.2, 2.1]), "cubic")
-
-
-def _old_interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method):
-    """The pre-wave-4 body of map_creation._interpolate_regular_grid."""
-    from scipy.ndimage import distance_transform_edt
-    unique_lon = np.sort(np.unique(lon_pts))
-    unique_lat = np.sort(np.unique(lat_pts))
-    grid_values = np.full((len(unique_lat), len(unique_lon)), np.nan, dtype=np.float32)
-    grid_values[np.searchsorted(unique_lat, lat_pts), np.searchsorted(unique_lon, lon_pts)] = values
-    mask = np.isnan(grid_values)
-    if mask.any():
-        ind = distance_transform_edt(mask, return_distances=False, return_indices=True)
-        grid_values = grid_values[tuple(ind)]
-    return rgi_reference(unique_lat, unique_lon, grid_values, y_grid, x_grid, method)
-
-
-@pytest.mark.parametrize("method", ["linear", "nearest", "cubic"])
-def test_wired_function_matches_old_body(method):
-    from Main.map_creation import _interpolate_regular_grid
-    rng = np.random.default_rng(7)
-    lat_axis = np.round(np.arange(-4.5, -.95, .25), 2)
-    lon_axis = np.round(np.arange(130., 134.01, .25), 2)
-    lat2d, lon2d = np.meshgrid(lat_axis, lon_axis, indexing="ij")
-    keep = rng.random(lat2d.shape) > .3  # holes, so the nearest fill runs
-    lat_pts, lon_pts = lat2d[keep], lon2d[keep]
-    values = rng.uniform(0, 700, lat_pts.size).astype(np.float32)
-    values[:5] = np.nan  # missing station values are filled too
-    step = .0021648361216
-    x = np.linspace(129.9, 129.9 + 1900 * step, 1901)
-    y = np.linspace(-4.6, -4.6 + 1700 * step, 1701)
-    clear_interp_cache()
-    expected = _old_interpolate_regular_grid(lon_pts, lat_pts, values, x, y, method)
-    actual = _interpolate_regular_grid(lon_pts, lat_pts, values, x, y, method=method)
-    assert actual.dtype == expected.dtype and actual.shape == expected.shape
-    assert np.array_equal(actual, expected, equal_nan=True)
-
-
-def test_clear_spatial_cache_clears_interp_cache():
-    from Main import interp
-    from Main.map_creation import clear_spatial_cache
-    test_cache_repeat_and_clear()  # leaves the cache empty; fill it once more
-    interpolate_regular_grid(np.array([0., 1.]), np.array([0., 1.]), np.ones((2, 2)),
-                             np.array([.5]), np.array([.5]), "linear")
-    assert interp._interp_cache
-    clear_spatial_cache()
-    assert not interp._interp_cache
+def test_single_row_or_column():
+    lon, lat, val = np.array([0.0, 1.0, 2.0]), np.zeros(3), np.array([0.0, 10.0, 0.0])
+    got = _interpolate_grid(lon, lat, val, np.linspace(0, 2, 5), np.array([-0.5, 0.0, 0.5]))
+    assert got.shape == (3, 5) and (got[0] == got[2]).all()
+    assert got.min() >= 0 and got.max() <= 10

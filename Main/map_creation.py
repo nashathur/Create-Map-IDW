@@ -14,7 +14,8 @@ import geopandas as gpd
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import matplotlib.font_manager as fm
-from scipy.interpolate import RegularGridInterpolator
+from scipy.interpolate import PchipInterpolator
+from scipy.ndimage import distance_transform_edt
 import rioxarray
 import xarray as xr
 import rasterio.plot
@@ -34,7 +35,6 @@ _RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) 
 _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
 from .config import cfg
-from .interp import interpolate_regular_grid, clear_interp_cache
 from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
@@ -377,36 +377,57 @@ def _get_fine_grid(shp_main, shp_crs):
     return result
 
 
-def _interpolate_regular_grid(lon_pts, lat_pts, values, x_grid, y_grid, method='linear'):
-    from scipy.ndimage import distance_transform_edt
+def _points_to_grid(lon_pts, lat_pts, values):
+    """The points on the grid of their unique lon/lat values (rows follow lat).
 
-    unique_lon = np.sort(np.unique(lon_pts))
-    unique_lat = np.sort(np.unique(lat_pts))
+    Cells with no point (sea, missing rows) take the nearest cell's value, so the
+    interpolation along the coast leans on land values, never on a gap.
+    """
+    # Points with no value still give their row/column, which is then filled like sea.
+    keep = np.isfinite(lon_pts) & np.isfinite(lat_pts)
+    lon_pts, lat_pts, values = lon_pts[keep], lat_pts[keep], values[keep]
+    unique_lon, unique_lat = np.unique(lon_pts), np.unique(lat_pts)
+    grid = np.full((len(unique_lat), len(unique_lon)), np.nan)
+    grid[np.searchsorted(unique_lat, lat_pts), np.searchsorted(unique_lon, lon_pts)] = values
+    empty = np.isnan(grid)
+    if empty.any():
+        grid = grid[tuple(distance_transform_edt(empty, return_distances=False, return_indices=True))]
+    return unique_lon, unique_lat, grid
 
-    grid_values = np.full((len(unique_lat), len(unique_lon)), np.nan, dtype=np.float32)
-    lon_idx = np.searchsorted(unique_lon, lon_pts)
-    lat_idx = np.searchsorted(unique_lat, lat_pts)
-    grid_values[lat_idx, lon_idx] = values
 
-    # Fill NaN cells (ocean/missing) with nearest valid value
-    mask = np.isnan(grid_values)
-    if mask.any():
-        ind = distance_transform_edt(mask, return_distances=False, return_indices=True)
-        grid_values = grid_values[tuple(ind)]
+def _nearest_index(axis, q):
+    """Index of the nearest axis value, ties to the lower one, computed as scipy's
+    RegularGridInterpolator(method='nearest') does (fraction of the cell <= 0.5)."""
+    if len(axis) == 1:
+        return np.zeros(len(q), dtype=np.intp)
+    i = np.clip(np.searchsorted(axis, q, side='left') - 1, 0, len(axis) - 2)
+    return np.where((q - axis[i]) / (axis[i + 1] - axis[i]) <= 0.5, i, i + 1)
 
-    if method in ('linear', 'nearest'):
-        # Same values as the RegularGridInterpolator below, bit for bit,
-        # without building the full query mesh (Main/interp.py).
-        return interpolate_regular_grid(unique_lat, unique_lon, grid_values, y_grid, x_grid, method)
 
-    interpolator = RegularGridInterpolator(
-        (unique_lat, unique_lon), grid_values,
-        method=method, bounds_error=False, fill_value=np.nan
-    )
+def _pchip_along(axis, data, q, along):
+    if len(axis) < 2:                    # one row or column: nothing to interpolate along it
+        return np.repeat(data, len(q), axis=along)
+    return PchipInterpolator(axis, data, axis=along, extrapolate=False)(q)
 
-    grid_lat_fine, grid_lon_fine = np.meshgrid(y_grid, x_grid, indexing='ij')
-    query = np.column_stack((grid_lat_fine.ravel(), grid_lon_fine.ravel()))
-    return interpolator(query).reshape(grid_lat_fine.shape)
+
+def _interpolate_grid(lon_pts, lat_pts, values, x_grid, y_grid, discrete=False):
+    """The points interpolated onto the map grid (rows follow y_grid, columns x_grid).
+
+    PCHIP (monotone piecewise cubic Hermite), in two passes: along longitude, then
+    latitude. It is smooth, exact at the points, and never leaves the range of the
+    four grid points around a pixel, so rain stays >= 0 and probabilities in 0-100.
+    Pixels past the outermost points take the edge value. discrete=True gives the
+    nearest grid point's value instead, for fields of category codes.
+    """
+    unique_lon, unique_lat, grid = _points_to_grid(lon_pts, lat_pts, values)
+    qx = np.clip(x_grid, unique_lon[0], unique_lon[-1])
+    qy = np.clip(y_grid, unique_lat[0], unique_lat[-1])
+    if discrete:
+        out = grid[np.ix_(_nearest_index(unique_lat, qy), _nearest_index(unique_lon, qx))]
+    else:
+        out = _pchip_along(unique_lat, _pchip_along(unique_lon, grid, qx, 1), qy, 0)
+    return out.astype(np.float32)
+
 
 def clip_raster_to_region(data_array, basemaps):
     """data_array.rio.clip(shp_main.geometry), rasterizing the clip mask once per grid.
@@ -445,7 +466,6 @@ def clip_raster_to_region(data_array, basemaps):
 def clear_spatial_cache():
     global _grid_cache
     _grid_cache = {}
-    clear_interp_cache()
 
 
 # =============================================================================
@@ -454,11 +474,11 @@ def clear_spatial_cache():
 
 def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     """
-    Create an interpolated raster map from ECMWF regular-grid data.
+    Create an interpolated raster map from gridded point data (e.g. ECMWF 0.05 deg).
 
-    Interpolation method from cfg.interpolation_method.
-    Supported: 'linear' (default), 'cubic', 'nearest'.
-    Discrete fields (<=10 unique values) always use 'nearest'.
+    PCHIP interpolation (_interpolate_grid). Discrete fields (<=10 unique values:
+    category codes such as the verification map's) take the nearest grid point's
+    value instead, since blending codes would make categories no point has.
 
     The map is drawn and saved to plot_data['image'] once, at `dpi`, in this order:
     raster, region outline (plus the Probabilistik grid or the Bias colour bar),
@@ -484,16 +504,19 @@ def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     fine = _get_fine_grid(ctx['shp_main'], ctx['shp_crs'])
 
     unique_values = np.unique(values_full[~np.isnan(values_full)])
+    if len(unique_values) == 0:
+        raise ValueError(
+            f"Kolom '{value}' tidak berisi nilai (semua kosong). "
+            f"Pastikan file yang diupload memiliki data pada kolom '{value}'."
+        )
     is_discrete = len(unique_values) <= 10
 
-    method = 'nearest' if is_discrete else getattr(cfg, 'interpolation_method', 'linear')
-    status_update(f"Starting interpolation (method={method})")
-
-    interpolated = _interpolate_regular_grid(
-        lon_full, lat_full, values_full.astype(np.float32),
-        fine['x_grid'], fine['y_grid'], method=method
+    status_update(f"Starting interpolation ({'nearest' if is_discrete else 'PCHIP'})")
+    interpolated = _interpolate_grid(
+        lon_full, lat_full, values_full.astype(np.float64),
+        fine['x_grid'], fine['y_grid'], discrete=is_discrete
     )
-    
+
     data_array = fine['template'].copy(data=interpolated)
     data_array = data_array.rio.set_spatial_dims("lon", "lat", inplace=True)
     clipped_data = clip_raster_to_region(data_array, ctx['basemaps'])
