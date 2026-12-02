@@ -121,7 +121,7 @@ def _draw_hth_text(draw, plot_data, text_x):
         "MONITORING HARI TANPA HUJAN",
         "BERTURUT-TURUT",
         "MONITORING OF CONSECUTIVE NO RAIN DAYS",
-        f"PROVINSI {nama_wilayah.upper()}",
+        nama_wilayah.upper(),
     ]
     update_line = f"Update: {dasarian_to_date(dasarian_ver)} {number_to_bulan(month_ver)} {year_ver}"
 
