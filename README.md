@@ -149,7 +149,7 @@ Untuk peta **Dasarian**, isi juga `cfg.dasarian` dengan 1, 2, atau 3. Pada peta 
 
 ## File yang perlu di-upload
 
-File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat bisa berupa `LON`/`BUJUR`/`LONGITUDE` dan `LAT`/`LINTANG`/`LATITUDE`. Program menginterpolasi data yang tersusun pada titik-titik berjarak teratur (grid), misalnya data BMKG 0,05° dengan kolom `NOGRID, LON, LAT, ...`, ke grid yang lebih rapat, lalu membatasi peta sesuai wilayah. Peta HTH menampilkan setiap pos hujan sebagai titik.
+File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat bisa berupa `LON`/`BUJUR`/`LONGITUDE` dan `LAT`/`LINTANG`/`LATITUDE`. Data BMKG 0,05° dengan kolom `NOGRID, LON, LAT, ...` adalah input yang biasa digunakan. Grid diinterpolasi ke grid yang lebih rapat menggunakan *PCHIP* (*Piecewise Cubic Hermite Interpolating Polynomial*), lalu hasilnya dipotong mengikuti wilayah peta. Peta HTH tetap menampilkan setiap pos hujan sebagai titik.
 
 | Peta | File yang di-upload | Kolom nilai yang harus tersedia |
 |---|---|---|
@@ -189,9 +189,10 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 
 ### Yang baru
 
+- **Interpolasi PCHIP**: semua peta raster menggunakan *PCHIP* (*Piecewise Cubic Hermite Interpolating Polynomial*), interpolasi kubik monoton yang halus dan tepat pada titik data tanpa melewati nilai grid di sekitarnya, sehingga curah hujan tidak menjadi negatif dan probabilitas tetap 0–100%; tidak ada pengaturan metode. Metode ini dipilih setelah diuji pada 20 file data nyata (prakiraan, SPI, probabilistik, normal), dengan kategori yang dibangun ulang paling akurat (sekitar 94,5%, dibandingkan 93,8% untuk bilinear dan 89,8% untuk IDW). Peta kategori dengan maksimal 10 nilai berbeda, seperti Verifikasi, menggunakan nilai grid terdekat.
 - **Peta SPI**: Standardized Precipitation Index untuk 1 bulan, dari file prakiraan atau analisis. Peta menggunakan palet BMKG dengan 7 kelas dan dilengkapi narasi laporan.
 - **Nama stasiun di template**: `cfg.nama_stasiun` mencetak nama kantor di bawah logo BMKG, dengan ukuran font yang menyesuaikan.
-- **Pembuatan peta lebih cepat**: program menggambar setiap peta sekali, bukan empat kali. Grid dan *clip mask* disimpan di cache, dan program hanya menggambar bagian raster kedalaman laut yang terlihat. Test memastikan hasil interpolasi sama persis dengan metode sebelumnya.
+- **Pembuatan peta lebih cepat**: program menggambar setiap peta sekali, bukan empat kali. Grid dan *clip mask* disimpan di cache, dan program hanya menggambar bagian raster kedalaman laut yang terlihat.
 - **Laporan Word ditingkatkan**: narasi dan tabel menggunakan definisi kelas yang sama. Tabel pos hujan HTH menggabungkan cell provinsi dan kabupaten yang berulang. Program memeriksa teks AI untuk memastikan setiap kabupaten dan kategori disebutkan sebelum teks digunakan.
 - **Bisa dijalankan di luar Colab**: lihat [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan).
 - **Bug fix**: program kini menangani file HTH dengan pemisah `;` dan batas wilayah SPI. Judul HTH juga tidak lagi mengulang kata "Provinsi".
@@ -246,6 +247,6 @@ pip install -e .[dev]
 python -m pytest tests
 ```
 
-Test mencakup interpolasi (hasilnya sama persis dengan `RegularGridInterpolator` dari SciPy), cache, penanganan versi library lama, nama file, label stasiun, serta narasi dan tabel Word dengan Gemini mock. Secara default, setiap proses yang berhasil menambahkan satu baris ke `execution_log.csv` di repository GitHub ini.
+Test mencakup interpolasi PCHIP yang dibandingkan dengan PCHIP SciPy (`RegularGridInterpolator` dengan `method="pchip"`), pemeriksaan nilai dalam rentang nilai grid di sekitarnya dan nilai terdekat untuk peta kategori, cache, penanganan versi library lama, nama file, label stasiun, serta narasi dan tabel Word dengan Gemini mock. Secara default, setiap proses yang berhasil menambahkan satu baris ke `execution_log.csv` di repository GitHub ini.
 
-Dependencies: pandas, numpy, geopandas, matplotlib, scipy, rioxarray, thefuzz, numba, Pillow, openpyxl, xlrd, pyarrow, docxtpl, docxcompose, python-docx, google-genai.
+Dependencies: pandas, numpy, geopandas, matplotlib, scipy, rioxarray, thefuzz, Pillow, openpyxl, xlrd, pyarrow, docxtpl, docxcompose, python-docx, google-genai.

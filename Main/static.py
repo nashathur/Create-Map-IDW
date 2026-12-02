@@ -128,8 +128,6 @@ def font_path(font_style):
 # static._idkab_cache                     none (idkab.feather)          never (process lifetime)
 # static._hgt_cache (+ its 'range')       none (hgt1.tif)               never (process lifetime)
 # map_creation._grid_cache                shp_main.total_bounds         clear_spatial_cache()
-# interp._interp_cache                    method + digests of the       clear_spatial_cache()
-#                                          station and fine-grid axes   (or clear_interp_cache())
 # utils._df_prakiraan/_analisis_cache     none (the uploaded file)      clear_data_cache(), at
 #                                                                        the start of execute()
 #                                                                        except for HTH maps

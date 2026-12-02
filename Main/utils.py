@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 import geopandas as gpd
 from PIL import Image
-from numba import njit, prange
 
 from .config import cfg, CACHE_DIR
 from .status import update as status_update
@@ -43,26 +42,6 @@ def get_cached_file(folder_id, filename):
         raise FileNotFoundError(f"Static file not found: {filename}")
     with open(filepath, 'rb') as f:
         return BytesIO(f.read())
-
-
-# =============================================================================
-# IDW INTERPOLATION
-# =============================================================================
-
-@njit(parallel=True)
-def idw_numba(values, dists, idx, power):
-    n = dists.shape[0]
-    k = dists.shape[1]
-    result = np.empty(n, dtype=np.float32)
-    for i in prange(n):
-        w_sum = 0.0
-        val_sum = 0.0
-        for j in range(k):
-            w = 1.0 / (dists[i, j]**power + 1e-10)
-            w_sum += w
-            val_sum += w * values[idx[i, j]]
-        result[i] = val_sum / w_sum
-    return result
 
 
 # =============================================================================
