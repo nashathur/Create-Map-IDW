@@ -1,47 +1,47 @@
 # Create-Map-IDW
 
-**Buat peta iklim BMKG siap terbit melalui Google Colab, tanpa perlu mahir pemrograman.** Unggah berkas prakiraan atau analisis, lalu pilih jenis peta. Peta akan dibuat menggunakan templat resmi BMKG. Anda juga dapat membuat laporan Word yang berisi narasi AI dan tabel per kabupaten/kota.
+**Buat peta iklim BMKG siap terbit melalui Google Colab, tanpa perlu mahir pemrograman.** Upload file prakiraan atau analisis, lalu pilih jenis peta. Peta akan dibuat menggunakan template resmi BMKG. Laporan Word juga bisa dibuat, lengkap dengan narasi AI dan tabel per kabupaten/kota.
 
-Dibuat untuk Stasiun Klimatologi [BMKG](https://www.bmkg.go.id/) Papua Barat dan Papua Barat Daya. Anda dapat membuat peta dari berkas untuk provinsi atau kabupaten/kota mana pun di Indonesia. Namun, data normal bawaan periode 1991–2020 hanya mencakup Papua Barat dan Papua Barat Daya.
+Dibuat untuk Stasiun Klimatologi [BMKG](https://www.bmkg.go.id/) Papua Barat dan Papua Barat Daya. Peta bisa dibuat dari file untuk provinsi atau kabupaten/kota mana pun di Indonesia. Data normal bawaan periode 1991–2020 hanya mencakup Papua Barat dan Papua Barat Daya.
 
 ![Peta prakiraan curah hujan, Januari 2026](docs/images/prakiraan_ch.jpg)
 
-**Daftar isi:** [Contoh hasil](#contoh-hasil) · [Cara pakai](#cara-pakai-langkah-demi-langkah) · [Aturan menulis pengaturan](#aturan-menulis-pengaturan) · [Pengaturan siap pakai](#pengaturan-siap-pakai-untuk-setiap-jenis-peta) · [Penjelasan pengaturan](#penjelasan-setiap-pengaturan) · [Berkas yang perlu diunggah](#berkas-yang-perlu-diunggah) · [Jika terjadi masalah](#jika-terjadi-masalah) · [Fitur](#fitur) · [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan)
+**Daftar isi:** [Contoh hasil](#contoh-hasil) · [Cara pakai](#cara-pakai-langkah-demi-langkah) · [Aturan menulis pengaturan](#aturan-menulis-pengaturan) · [Pengaturan siap pakai](#pengaturan-siap-pakai-untuk-setiap-jenis-peta) · [Penjelasan pengaturan](#penjelasan-setiap-pengaturan) · [File yang perlu di-upload](#file-yang-perlu-di-upload) · [Jika terjadi masalah](#jika-terjadi-masalah) · [Fitur](#fitur) · [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan)
 
 ## Contoh hasil
 
-Semua gambar berikut dibuat oleh paket ini menggunakan berkas BMKG asli, tanpa penyuntingan manual.
+Semua gambar berikut dibuat oleh package ini menggunakan file BMKG asli, tanpa edit manual.
 
 | | |
 |---|---|
 | ![Analisis Curah Hujan](docs/images/analisis_ch.jpg) **Analisis Curah Hujan**: curah hujan bulanan hasil pengamatan, dibagi menjadi 9 kelas dari *Rendah* hingga *Sangat Tinggi* | ![Analisis Sifat Hujan](docs/images/analisis_sh.jpg) **Analisis Sifat Hujan**: curah hujan sebagai persentase terhadap normal, dengan kategori *Bawah Normal* / *Normal* / *Atas Normal* |
 | ![Verifikasi](docs/images/verifikasi.jpg) **Verifikasi**: membandingkan prakiraan dengan hasil pengamatan. Nilai akurasi (PC), HSS, dan PSS tercetak pada peta | ![SPI](docs/images/spi.jpg) **SPI**: Standardized Precipitation Index untuk 1 bulan, dengan palet resmi BMKG yang terdiri atas 7 kelas |
-| ![Normal](docs/images/normal.jpg) **Normal**: normal iklim 1991–2020 untuk bulan yang dipilih, tanpa perlu mengunggah berkas | ![HTH](docs/images/hth.jpg) **HTH**: Hari Tanpa Hujan berturut-turut untuk setiap pos hujan |
+| ![Normal](docs/images/normal.jpg) **Normal**: normal iklim 1991–2020 untuk bulan yang dipilih, tanpa perlu meng-upload file | ![HTH](docs/images/hth.jpg) **HTH**: Hari Tanpa Hujan berturut-turut untuk setiap pos hujan |
 
 ![Probabilistik](docs/images/probabilistik.jpg)
 **Probabilistik**: enam panel peluang (< 50, < 100, < 150, > 50, > 100, > 150 mm) dalam satu lembar.
 
 ## Cara pakai (langkah demi langkah)
 
-Siapkan akun Google dan berkas data. Anda tidak perlu memasang apa pun di komputer.
+Siapkan akun Google dan file data. Tidak ada yang perlu di-install di komputer.
 
 ### Langkah 1: Buka Google Colab
 
-Buka [colab.research.google.com](https://colab.research.google.com) dan masuk dengan akun Google. Setelah itu, klik **New notebook** (Buat notebook baru).
+Buka [colab.research.google.com](https://colab.research.google.com) dan login dengan akun Google. Lalu, klik **New notebook**.
 
-Notebook terdiri atas kotak-kotak yang disebut **sel**. Untuk menjalankan sel, klik tombol ▶ di sebelah kiri sel. Anda juga dapat mengeklik bagian dalam sel, lalu menekan **Ctrl + Enter**. Untuk menambah sel, klik **+ Code** (Tambah kode) di bagian atas.
+Notebook terdiri atas kotak-kotak yang disebut **cell**. Untuk menjalankan cell, klik tombol ▶ di sebelah kiri cell. Cell juga bisa dijalankan dengan mengeklik bagian dalamnya, lalu menekan **Ctrl + Enter**. Untuk menambah cell, klik **+ Code** di bagian atas.
 
-### Langkah 2: Pasang paket (sel pertama)
+### Langkah 2: Install package (cell pertama)
 
-Salin baris berikut ke sel pertama, lalu jalankan sel tersebut. Prosesnya memerlukan sekitar satu menit. Ulangi langkah ini setiap kali membuka Colab.
+Copy baris berikut ke cell pertama, lalu jalankan cell itu. Prosesnya perlu sekitar satu menit. Ulangi langkah ini setiap kali membuka Colab.
 
 ```python
 !pip install git+https://github.com/nashathur/Create-Map-IDW.git -q
 ```
 
-### Langkah 3: Isi pengaturan dan jalankan (sel kedua)
+### Langkah 3: Isi pengaturan dan jalankan (cell kedua)
 
-Tambahkan sel baru, lalu salin kode berikut ke dalamnya. Ubah nilai pengaturan di bagian atas sesuai peta yang ingin dibuat, kemudian jalankan sel. Jika belum yakin cara mengubahnya, baca [Aturan menulis pengaturan](#aturan-menulis-pengaturan) atau salin contoh dari [Pengaturan siap pakai](#pengaturan-siap-pakai-untuk-setiap-jenis-peta).
+Tambahkan cell baru, lalu copy kode berikut ke dalamnya. Ubah nilai pengaturan di bagian atas sesuai peta yang ingin dibuat, lalu jalankan cell. Jika belum yakin cara mengubahnya, baca [Aturan menulis pengaturan](#aturan-menulis-pengaturan) atau copy contoh dari [Pengaturan siap pakai](#pengaturan-siap-pakai-untuk-setiap-jenis-peta).
 
 Contoh berikut membuat **peta Prakiraan Curah Hujan untuk Januari 2026** di Papua Barat dan Papua Barat Daya:
 
@@ -81,25 +81,25 @@ for tipe in cfg.tipe_peta:
     map_data = execute(cfg.jenis_peta, tipe, cfg.skala_peta, cfg.month)
 ```
 
-### Langkah 4: Unggah berkas data
+### Langkah 4: Upload file data
 
-Setelah sel selesai dijalankan, tombol **Choose Files** (Pilih berkas) akan muncul di bawahnya. Klik tombol tersebut, lalu pilih berkas data. Berkas yang diminta bergantung pada jenis peta. Lihat tabel [Berkas yang perlu diunggah](#berkas-yang-perlu-diunggah) untuk mengetahui berkas yang perlu disiapkan.
+Setelah cell selesai dijalankan, tombol **Choose Files** akan muncul di bawahnya. Klik tombol itu, lalu pilih file data. File yang diminta bergantung pada jenis peta. Lihat tabel [File yang perlu di-upload](#file-yang-perlu-di-upload) untuk mengetahui file yang perlu disiapkan.
 
-- Peta **Verifikasi** dan **Bias** meminta dua berkas secara berurutan: berkas **prakiraan** terlebih dahulu, lalu berkas **analisis**.
-- Peta **Normal** tidak memerlukan berkas.
+- Peta **Verifikasi** dan **Bias** meminta dua file secara berurutan: file **prakiraan** dulu, lalu file **analisis**.
+- Peta **Normal** tidak perlu file.
 
 ### Langkah 5: Ambil hasilnya
 
-- **Peta** akan tampil di bawah sel. Untuk menyimpannya, klik kanan gambar, lalu pilih **Save image as** (Simpan gambar sebagai).
-- **Laporan Word** (jika `cfg.create_word = True`) tersimpan di panel berkas Colab. Klik ikon folder 📁 di sisi kiri, klik kanan berkas `.docx`, lalu pilih **Download** (Unduh).
+- **Peta** akan tampil di bawah cell. Untuk menyimpannya, klik kanan gambar, lalu pilih **Save image as**.
+- **Laporan Word** (jika `cfg.create_word = True`) tersimpan di panel file Colab. Klik ikon folder 📁 di sisi kiri, klik kanan file `.docx`, lalu pilih **Download**.
 
-Pembuatan peta pertama memerlukan beberapa menit karena paket mengunduh peta dasar, templat, dan font (sekitar 330 MB). Peta berikutnya dalam sesi Colab yang sama selesai dalam beberapa detik.
+Pembuatan peta pertama perlu beberapa menit karena package men-download basemap, template, dan font (sekitar 330 MB). Peta berikutnya dalam sesi Colab yang sama selesai dalam beberapa detik.
 
-Untuk membuat peta lain, ubah pengaturan di sel kedua, lalu jalankan kembali. Anda tidak perlu menjalankan ulang sel pertama.
+Untuk membuat peta lain, ubah pengaturan di cell kedua, lalu jalankan kembali. Cell pertama tidak perlu dijalankan ulang.
 
 ## Aturan menulis pengaturan
 
-Kode pengaturan di atas menggunakan Python. Anda hanya perlu mengubah nilai di sebelah kanan tanda `=`. Ikuti aturan berikut:
+Kode pengaturan di atas menggunakan Python. Yang perlu diubah hanya nilai di sebelah kanan tanda `=`. Ikuti aturan berikut:
 
 | Jenis nilai | Cara menulis | Contoh |
 |---|---|---|
@@ -115,7 +115,7 @@ Kode pengaturan di atas menggunakan Python. Anda hanya perlu mengubah nilai di s
 
 ## Pengaturan siap pakai untuk setiap jenis peta
 
-Pada sel kedua, ganti bagian **1. PETA YANG DIBUAT** dengan baris yang sesuai pada tabel berikut. Isi bagian lainnya (wilayah, periode, tanggal versi, dan opsi) seperti biasa.
+Pada cell kedua, ganti bagian **1. PETA YANG DIBUAT** dengan baris yang sesuai pada tabel berikut. Isi bagian lainnya (wilayah, periode, tanggal versi, dan opsi) seperti biasa.
 
 | Peta yang ingin dibuat | Isi bagian 1 dengan |
 |---|---|
@@ -143,15 +143,15 @@ Untuk peta **Dasarian**, isi juga `cfg.dasarian` dengan 1, 2, atau 3. Pada peta 
 | `cfg.year_ver`, `cfg.month_ver`, `cfg.dasarian_ver` | Tanggal versi atau tanggal terbit peta. Tanggal ini ditampilkan sebagai "Versi" atau "Update" pada HTH | `2025`, `12`, `1` |
 | `cfg.hgt` | `True`: laut diberi warna sesuai kedalamannya. `False`: laut ditampilkan polos | `True` |
 | `cfg.create_word` | `True`: buat laporan Word juga | `True` |
-| `cfg.export_csv` | `True`: simpan data titik grid di dalam wilayah ke berkas CSV | `False` |
+| `cfg.export_csv` | `True`: simpan data titik grid di dalam wilayah ke file CSV | `False` |
 | `cfg.verif_mode` | Khusus Verifikasi: `'kuantitatif'` (9 kelas curah hujan) atau `'kualitatif'` (4 kelas) | `'kuantitatif'` |
-| `cfg.png_only` | `True`: buat peta mentah tanpa templat, latar laut, dan laporan Word. Biasanya, biarkan pengaturan ini tetap `False` | `False` |
+| `cfg.png_only` | `True`: buat peta mentah tanpa template, latar laut, dan laporan Word. Biasanya, biarkan pengaturan ini tetap `False` | `False` |
 
-## Berkas yang perlu diunggah
+## File yang perlu di-upload
 
-Berkas dapat berformat CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat dapat berupa `LON`/`BUJUR`/`LONGITUDE` dan `LAT`/`LINTANG`/`LATITUDE`. Program menginterpolasi data yang tersusun pada titik-titik berjarak teratur (grid), misalnya data BMKG 0,05° dengan kolom `NOGRID, LON, LAT, ...`, ke grid yang lebih rapat, lalu membatasi peta sesuai wilayah. Peta HTH menampilkan setiap pos hujan sebagai titik.
+File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat bisa berupa `LON`/`BUJUR`/`LONGITUDE` dan `LAT`/`LINTANG`/`LATITUDE`. Program menginterpolasi data yang tersusun pada titik-titik berjarak teratur (grid), misalnya data BMKG 0,05° dengan kolom `NOGRID, LON, LAT, ...`, ke grid yang lebih rapat, lalu membatasi peta sesuai wilayah. Peta HTH menampilkan setiap pos hujan sebagai titik.
 
-| Peta | Berkas yang diunggah | Kolom nilai yang harus tersedia |
+| Peta | File yang di-upload | Kolom nilai yang harus tersedia |
 |---|---|---|
 | Prakiraan Curah Hujan | prakiraan | `VAL` (bulanan) atau `CH` (dasarian) |
 | Prakiraan Sifat Hujan | prakiraan | `VAL` (bulanan) atau `SH` (dasarian), dalam % terhadap normal |
@@ -167,38 +167,38 @@ Berkas dapat berformat CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koor
 
 | Pesan atau gejala | Penyebab | Yang perlu dilakukan |
 |---|---|---|
-| `ModuleNotFoundError: No module named 'Main'` | Paket belum terpasang atau Colab baru dibuka kembali | Jalankan kembali sel pertama (Langkah 2) |
+| `ModuleNotFoundError: No module named 'Main'` | Package belum ter-install atau Colab baru dibuka kembali | Jalankan lagi cell pertama (Langkah 2) |
 | `SyntaxError` atau `NameError` | Pengaturan salah ditulis, misalnya tanda kutip terhapus atau `true` ditulis dengan huruf kecil | Periksa baris yang disebutkan dalam pesan. Lihat [Aturan menulis pengaturan](#aturan-menulis-pengaturan) |
-| `Kolom 'VAL' atau 'CH' tidak ditemukan ...` (atau kolom lain) | Berkas tidak memiliki kolom yang diperlukan untuk peta, atau berkas yang diunggah tidak sesuai | Pesan akan menampilkan kolom yang tersedia. Bandingkan dengan tabel [Berkas yang perlu diunggah](#berkas-yang-perlu-diunggah) |
+| `Kolom 'VAL' atau 'CH' tidak ditemukan ...` (atau kolom lain) | File tidak memiliki kolom yang diperlukan untuk peta, atau file yang di-upload tidak sesuai | Pesan akan menampilkan kolom yang tersedia. Bandingkan dengan tabel [File yang perlu di-upload](#file-yang-perlu-di-upload) |
 | `None of the specified wilayah ... found` | Nama wilayah tidak dikenali | Periksa ejaan nama wilayah dan pisahkan setiap nama dengan koma. Jangan mencampur provinsi dengan kabupaten/kota |
 | `Nilai bulan tidak valid` / `Nilai dasarian tidak valid` | Bulan di luar 1–12 atau Dasarian di luar 1–3 | Perbaiki nilai `cfg.month` atau `cfg.dasarian` |
-| `Format file tidak didukung` | Berkas bukan CSV atau Excel | Simpan ulang berkas dalam format `.csv` atau `.xlsx` |
-| Pembuatan peta pertama berlangsung lama | Paket sedang mengunduh peta dasar dan templat (sekitar 330 MB) | Tunggu sampai proses selesai. Pembuatan peta berikutnya akan lebih cepat |
-| Narasi laporan Word terasa kaku | Layanan AI Gemini mungkin sedang tidak tersedia sehingga program menggunakan narasi templat | Jalankan kembali nanti jika ingin mencoba membuat narasi AI |
+| `Format file tidak didukung` | File bukan CSV atau Excel | Simpan ulang file dalam format `.csv` atau `.xlsx` |
+| Pembuatan peta pertama berlangsung lama | Package sedang men-download basemap dan template (sekitar 330 MB) | Tunggu sampai proses selesai. Pembuatan peta berikutnya akan lebih cepat |
+| Narasi laporan Word terasa kaku | Layanan AI Gemini mungkin sedang tidak tersedia sehingga program menggunakan narasi template | Jalankan kembali nanti jika ingin mencoba membuat narasi AI |
 
 ## Fitur
 
 - **Jenis peta**: Prakiraan, Analisis, Verifikasi, Probabilistik, Normal, Bias, HTH, dan SPI. Prakiraan, Analisis, Verifikasi, dan Probabilistik tersedia dalam skala *Bulanan* atau *Dasarian*. Normal dan SPI hanya tersedia bulanan.
-- **Pilihan wilayah**: pilih satu atau beberapa provinsi, atau satu atau beberapa kabupaten/kota. Program dapat mencocokkan nama yang sedikit berbeda ejaannya. Peta akan berfokus pada wilayah pilihan, menampilkan nama setiap kabupaten/kota, dan memberi warna abu-abu pada wilayah sekitarnya.
-- **Tampilan resmi**: peta menggunakan templat BMKG dan menampilkan legenda, logo, tanggal versi, mata angin, skala, sumber data, serta nama stasiun di bawah logo. Peta Bias menjadi pengecualian: tampilannya polos dengan *colour bar*, tanpa templat dan laporan Word.
+- **Pilihan wilayah**: pilih satu atau beberapa provinsi, atau satu atau beberapa kabupaten/kota. Program bisa mencocokkan nama yang sedikit berbeda ejaannya. Peta akan berfokus pada wilayah pilihan, menampilkan nama setiap kabupaten/kota, dan memberi warna abu-abu pada wilayah sekitarnya.
+- **Tampilan resmi**: peta menggunakan template BMKG dan menampilkan legenda, logo, tanggal versi, mata angin, skala, sumber data, serta nama stasiun di bawah logo. Peta Bias menjadi pengecualian: tampilannya polos dengan *colour bar*, tanpa template dan laporan Word.
 - **Warna kedalaman laut**: tampilkan arsiran batimetri/elevasi jika diperlukan. Fitur ini selalu aktif untuk peta Bias.
 - **Nilai verifikasi**: Proportion Correct, Heidke Skill Score, dan Peirce Skill Score. Verifikasi tersedia dengan 9 kelas kuantitatif atau 4 kelas kualitatif.
-- **Laporan Word**: laporan memuat peta, narasi berbahasa Indonesia dari Google Gemini, serta tabel per provinsi yang menunjukkan kelas dominan di setiap kabupaten/kota. Program memeriksa agar narasi menyebut setiap kabupaten/kota dan kategorinya. Jika narasi AI tidak tersedia, program menggunakan narasi templat. Laporan HTH memuat daftar semua pos hujan, sedangkan laporan Probabilistik hanya memuat peta.
-- **Ekspor CSV**: simpan titik grid di dalam wilayah beserta nilainya, provinsi, dan kabupaten/kota.
-- **Proses cepat**: setelah peta pertama selesai, pembuatan satu peta biasanya hanya memerlukan beberapa detik.
+- **Laporan Word**: laporan memuat peta, narasi berbahasa Indonesia dari Google Gemini, serta tabel per provinsi yang menunjukkan kelas dominan di setiap kabupaten/kota. Program memeriksa agar narasi menyebut setiap kabupaten/kota dan kategorinya. Jika narasi AI tidak tersedia, program menggunakan narasi template. Laporan HTH memuat daftar semua pos hujan, sedangkan laporan Probabilistik hanya memuat peta.
+- **Export CSV**: simpan titik grid di dalam wilayah beserta nilainya, provinsi, dan kabupaten/kota.
+- **Proses cepat**: setelah peta pertama selesai, pembuatan satu peta biasanya hanya perlu beberapa detik.
 
 ### Yang baru
 
-- **Peta SPI**: Standardized Precipitation Index untuk 1 bulan, dari berkas prakiraan atau analisis. Peta menggunakan palet BMKG dengan 7 kelas dan dilengkapi narasi laporan.
-- **Nama stasiun di templat**: `cfg.nama_stasiun` mencetak nama kantor Anda di bawah logo BMKG, dengan ukuran huruf yang menyesuaikan.
-- **Pembuatan peta lebih cepat**: program menggambar setiap peta sekali, bukan empat kali. Grid dan *clip mask* disimpan di cache, dan program hanya menggambar bagian raster kedalaman laut yang terlihat. Pengujian memastikan hasil interpolasi sama persis dengan metode sebelumnya.
-- **Laporan Word ditingkatkan**: narasi dan tabel menggunakan definisi kelas yang sama. Tabel pos hujan HTH menggabungkan sel provinsi dan kabupaten yang berulang. Program memeriksa teks AI untuk memastikan setiap kabupaten dan kategori disebutkan sebelum teks digunakan.
+- **Peta SPI**: Standardized Precipitation Index untuk 1 bulan, dari file prakiraan atau analisis. Peta menggunakan palet BMKG dengan 7 kelas dan dilengkapi narasi laporan.
+- **Nama stasiun di template**: `cfg.nama_stasiun` mencetak nama kantor di bawah logo BMKG, dengan ukuran font yang menyesuaikan.
+- **Pembuatan peta lebih cepat**: program menggambar setiap peta sekali, bukan empat kali. Grid dan *clip mask* disimpan di cache, dan program hanya menggambar bagian raster kedalaman laut yang terlihat. Test memastikan hasil interpolasi sama persis dengan metode sebelumnya.
+- **Laporan Word ditingkatkan**: narasi dan tabel menggunakan definisi kelas yang sama. Tabel pos hujan HTH menggabungkan cell provinsi dan kabupaten yang berulang. Program memeriksa teks AI untuk memastikan setiap kabupaten dan kategori disebutkan sebelum teks digunakan.
 - **Bisa dijalankan di luar Colab**: lihat [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan).
-- **Perbaikan**: program kini menangani berkas HTH dengan pemisah `;` dan batas wilayah SPI. Judul HTH juga tidak lagi mengulang kata "Provinsi".
+- **Bug fix**: program kini menangani file HTH dengan pemisah `;` dan batas wilayah SPI. Judul HTH juga tidak lagi mengulang kata "Provinsi".
 
 ## Untuk pengguna lanjutan
 
-Bagian ini tidak perlu diikuti jika Anda hanya menggunakan Colab.
+Bagian ini bisa dilewati kalau hanya pakai Colab.
 
 ### Hasil `execute()`
 
@@ -206,10 +206,10 @@ Fungsi `execute()` mengembalikan sebuah dict. Peta jadi tersedia sebagai gambar 
 
 ### Pengaturan tambahan
 
-| Opsi | Bawaan | Keterangan |
+| Opsi | Default | Keterangan |
 |---|---|---|
-| `cfg.kolom`, `cfg.kolom_pembanding` | `None` (otomatis) | Memilih kolom nilai pada berkas utama atau berkas pembanding jika berkas memiliki beberapa kolom. Berlaku untuk Prakiraan, Analisis, Verifikasi, dan Bias. Probabilistik, Normal, dan HTH selalu membaca kolom yang tercantum pada tabel [Berkas yang perlu diunggah](#berkas-yang-perlu-diunggah) |
-| `cfg.ask_upload` | `True` | Jika diatur ke `False`, program menggunakan berkas yang ditentukan melalui `cfg.file_prakiraan`, `cfg.file_analisis`, dan `cfg.file_hth`, tanpa membuka jendela unggah |
+| `cfg.kolom`, `cfg.kolom_pembanding` | `None` (otomatis) | Memilih kolom nilai pada file utama atau file pembanding jika file memiliki beberapa kolom. Berlaku untuk Prakiraan, Analisis, Verifikasi, dan Bias. Probabilistik, Normal, dan HTH selalu membaca kolom yang tercantum pada tabel [File yang perlu di-upload](#file-yang-perlu-di-upload) |
+| `cfg.ask_upload` | `True` | Jika diatur ke `False`, program menggunakan file yang ditentukan melalui `cfg.file_prakiraan`, `cfg.file_analisis`, dan `cfg.file_hth`, tanpa membuka jendela upload |
 | `cfg.output_dir` | `None` | Folder yang sudah tersedia untuk menyimpan hasil Word dan CSV (`/content` di Colab, atau folder kerja di tempat lain) |
 | `cfg.skip_logging` | `False` | Jika diatur ke `True`, program tidak mencatat penggunaan ke `execution_log.csv` (lihat di bawah) |
 
@@ -219,7 +219,7 @@ Fungsi `execute()` mengembalikan sebuah dict. Peta jadi tersedia sebagai gambar 
 pip install git+https://github.com/nashathur/Create-Map-IDW.git
 ```
 
-Di luar Colab, `execute()` membuka jendela untuk memilih berkas. Untuk menjalankannya melalui skrip, atur `cfg` agar menunjuk ke berkas yang akan digunakan:
+Di luar Colab, `execute()` membuka jendela untuk memilih file. Untuk menjalankannya melalui script, atur `cfg` agar menunjuk ke file yang akan digunakan:
 
 ```python
 from Main import cfg, execute
@@ -237,15 +237,15 @@ map_data = execute('Prakiraan', 'Curah Hujan', 'Bulanan', 1)
 map_data['image'].save('prakiraan_ch.png')
 ```
 
-Peta dasar, templat, dan font (sekitar 330 MB, termasuk raster kedalaman laut) diunduh satu kali ke `~/.create_map_idw/static_data`. Atur `CREATE_MAP_IDW_CACHE_DIR` jika ingin menyimpannya di lokasi lain. Atur `GEMINI_API_KEY` jika ingin menggunakan kunci Gemini sendiri untuk membuat narasi.
+Basemap, template, dan font (sekitar 330 MB, termasuk raster kedalaman laut) di-download satu kali ke `~/.create_map_idw/static_data`. Atur `CREATE_MAP_IDW_CACHE_DIR` jika ingin menyimpannya di lokasi lain. Atur `GEMINI_API_KEY` jika ingin menggunakan API key Gemini sendiri untuk membuat narasi.
 
-### Pengembangan
+### Development
 
 ```bash
 pip install -e .[dev]
 python -m pytest tests
 ```
 
-Pengujian mencakup interpolasi (hasilnya sama persis dengan `RegularGridInterpolator` dari SciPy), cache, penanganan versi pustaka lama, nama berkas, label stasiun, serta narasi dan tabel Word dengan Gemini simulasi. Secara bawaan, setiap proses yang berhasil menambahkan satu baris ke `execution_log.csv` di repositori GitHub ini.
+Test mencakup interpolasi (hasilnya sama persis dengan `RegularGridInterpolator` dari SciPy), cache, penanganan versi library lama, nama file, label stasiun, serta narasi dan tabel Word dengan Gemini mock. Secara default, setiap proses yang berhasil menambahkan satu baris ke `execution_log.csv` di repository GitHub ini.
 
-Dependensi: pandas, numpy, geopandas, matplotlib, scipy, rioxarray, thefuzz, numba, Pillow, openpyxl, xlrd, pyarrow, docxtpl, docxcompose, python-docx, google-genai.
+Dependencies: pandas, numpy, geopandas, matplotlib, scipy, rioxarray, thefuzz, numba, Pillow, openpyxl, xlrd, pyarrow, docxtpl, docxcompose, python-docx, google-genai.
