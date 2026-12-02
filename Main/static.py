@@ -137,6 +137,12 @@ _basemap_cache = {}
 _idkab_cache = None
 _hgt_cache = None
 
+# Douglas-Peucker tolerance, in degrees, for the grey neighbouring regions.
+# 0.001 deg is about 110 m: 1-2 pixels of the final map for a kabupaten, under
+# one for a province. The old 0.01 (about 1.1 km) flattened bays and islands
+# into visible straight segments on kabupaten maps.
+OTHERS_SIMPLIFY_TOL = 0.001
+
 
 def redownload(filename, max_retries=4):
     """Delete and re-download a static file with exponential backoff."""
@@ -246,7 +252,7 @@ def load_basemap(wilayah, include_others=True, others_buffer_deg=2.0, simplify_o
             if simplify_others and len(others_shp) > 0:
                 status_update("Simplifying neighboring geometries")
                 others_shp = others_shp.copy()
-                others_shp['geometry'] = others_shp.geometry.simplify(0.01, preserve_topology=True)
+                others_shp['geometry'] = others_shp.geometry.simplify(OTHERS_SIMPLIFY_TOL, preserve_topology=True)
         else:
             others_shp = None
 
