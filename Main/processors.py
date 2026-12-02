@@ -362,7 +362,18 @@ def get_hth():
 # VERIFIKASI
 # =============================================================================
 
+def _verif_mode():
+    """cfg.verif_mode in any case/spacing -> 'kuantitatif' or 'kualitatif'; anything else raises."""
+    mode = str(cfg.verif_mode).strip().lower()
+    if mode not in ('kuantitatif', 'kualitatif'):
+        raise ValueError(
+            f"Nilai verif_mode tidak valid: {cfg.verif_mode!r}. Pilih 'kuantitatif' atau 'kualitatif'."
+        )
+    return mode
+
+
 def get_verif():
+    mode = _verif_mode()
     status_update("Processing Verifikasi")
     df_prakiraan, df_analisis, merged_df = arrange_table()
     info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
@@ -372,7 +383,7 @@ def get_verif():
     shp_crs = basemaps['crs']
     status_update("Basemap loaded")
 
-    if cfg.verif_mode == 'kuantitatif':
+    if mode == 'kuantitatif':
         col_forecast = 'index_forecast'
         col_analysis = 'index_analysis'
         all_categories = list(range(1, 10))
