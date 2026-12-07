@@ -7,13 +7,13 @@ Status (2026-12-07): plan only; nothing built. Revised after two Codex reviews t
 1. **CLI.** Anyone with Python can make maps in two lines, an install and a run, with no notebook, and scripts or scheduled tasks can call it:
    ```
    pip install git+https://github.com/nashathur/Create-Map-IDW.git
-   create_map pch_ensMean.2026.01_ver_2025.12.01.csv --wilayah "Papua Barat, Papua Barat Daya"
+   create_map pch_ensMean.2026.01_ver_2025.12.01.csv --provinsi "Papua Barat, Papua Barat Daya"
    ```
    The computing happens on the caller's machine. A hosted web API stays out of scope.
 2. **Smaller download.** A first run downloads only what it needs, not the whole of Indonesia. Today:
    - `idkab.feather` (199 MB) is downloaded on every first run;
    - `hgt1.tif` (137 MB) is downloaded whenever ocean depth is on.
-3. **Nothing breaks unannounced.** The package-based Colab use in README and installs of older versions keep working. The breaking changes are listed in the release notes: the `create_map` rename (A0), the required `--wilayah`, and the visual changes below.
+3. **Nothing breaks unannounced.** The package-based Colab use in README and installs of older versions keep working. The breaking changes are listed in the release notes: the `create_map` rename (A0), the required region (`--provinsi`/`--kabupaten`, with `cfg.wilayah` deprecated; see "Region selection"), and the visual changes below.
    - `Prakiraan.ipynb` moves onto the package (user, 2026-12-07; Phase N). Today it carries its own old copy of the code: IDW interpolation, its own basemap and templates, Google Drive file lookup, and Arial downloaded from a third-party site.
    - **No Space work** (user, 2026-12-07). The Gradio Space was removed from `main` in `deab579`, and the GUI stays the Colab notebook. The untracked `space/` folder in the working copy is only source material for A1.
 
@@ -24,8 +24,9 @@ Status (2026-12-07): plan only; nothing built. Revised after two Codex reviews t
 | Rows kept by the region clip (`clip_points_to_region`, `intersects`, so boundary points included) | **Exact**, same rows | Feeds verification metrics and exported CSV |
 | District matches of the counting join (`sjoin within`, `map_creation.py:545`, `:694`), every match row counted | **Exact**, same rows, multiplicity and order | Feeds `count_points`, narration percentages, Word tables, CSV row order |
 | Province/district category counts, PC/HSS/PSS, CSV rows, Word table contents | **Exact** | Numbers people rely on |
-| Which districts a `--wilayah` request selects | **Exact**, today's matching rules (C2.3) | Changes every number above |
-| Region and district names in the index | **Exact** match with the boundary data | `flexible_match` resolves names against them |
+| Which districts a `provinsi`/`kabupaten` request selects | **Exact**, by the rules in "Region selection": a name either resolves to one region or the run stops | Changes every number above |
+| Which districts a legacy `cfg.wilayah` request selects | **Exact**, today's `flexible_match` rules (C2.3), except fuzzy-score ties, which are hash-seed dependent today and stay so | Old notebooks must keep their maps |
+| Region and district names in the index | **Exact** match with the boundary data | Both resolvers match against them |
 | Requested districts' boundaries | **Full detail**, same rows, index, attributes and XY as today | Keeps every row above exact for any coordinate, on the grid or off it (HTH stations) |
 | Grey neighbour areas | Visual: shared edges line up, coasts look like coasts; judged on renders at the smallest district view and at province view | Only drawn, never counted |
 | Ocean depth layer | Aesthetics only; no quantitative use. Any change that keeps the sea looking like sea is fine | User's call, 2026-12-07 |
@@ -36,6 +37,67 @@ Status (2026-12-07): plan only; nothing built. Revised after two Codex reviews t
 Visual changes that become the default for every user: the depth layer (C1), the grey neighbour areas (C2), the font (D2), and Bias maps without depth when depth is off (A5). Everything else must produce the same data.
 
 The notebook is the exception: its maps change on purpose, from its own IDW copy to the package's PCHIP output. Its new output is held to the CLI row above, not to its old output.
+
+## Region selection (user, 2026-12-07)
+
+The single `wilayah` field becomes two, `provinsi` and `kabupaten`. Fuzzy matching no longer picks a region; it only suggests one in an error. Why: today's `flexible_match` (`static.py:184`) has three faults, all found in wave 1:
+- the province column is tried first, so 158 of 530 district names can't be requested on their own (Pangkajene Kepulauan among them);
+- the 11 names that are both a province and a district always resolve as the province, and in a province + district mix the district is silently dropped;
+- fuzzy-score ties are broken by Python set order, which changes with the hash seed. "Pangkep" gave four different wrong districts in four runs, and "Sorong Selatan" flips between Papua Selatan and Sulawesi Selatan.
+
+A wrong pick still draws a good-looking map, so nobody notices that the counts are wrong. The new rule is that a name resolves to exactly one region, or the run stops.
+
+**Fields:**
+- CLI: `--provinsi "A, B"` and `--kabupaten "C, D"`, each comma-separated. At least one is required; both together select the union. There is no `--wilayah` in the CLI.
+- Package: `cfg.provinsi` and `cfg.kabupaten`, same meaning. Each takes a comma-separated string or a list; empty items are ignored.
+- `cfg.wilayah` stays for one release as a deprecated path. It resolves with today's `flexible_match` rules unchanged, so old notebooks get the same maps, faults included. `region_request()` warns once per process with a `FutureWarning`: unlike `DeprecationWarning`, Python shows it by default, and the warning is raised inside the package, not in the user's cell. Setting `cfg.wilayah` together with either new field stops with BAD_ARG. The release after removes it.
+- **Resets:** `cfg` is global and outlives each run, so every caller that sets a region sets all three fields and leaves the unused ones `None`. That covers `Main.create_map` (A1), the notebook (N1), and `stress.random_config` (C2b, which today writes only `cfg.wilayah`). Tests cover a legacy run followed by a new-field run, and the reverse.
+- Each name is matched only against its own column: `provinsi` against `PROVINSI`, `kabupaten` against `KABUPATEN`.
+
+**Matching, in order (new fields only):**
+1. **Clean both sides the same way:** case ignored; every punctuation character replaced by a space (`Kab.Sorong` becomes `kab sorong`, `Fak-Fak` becomes `fak fak`); runs of spaces collapsed; then a leading `kab`/`kabupaten` word dropped. A leading `Kota` is kept, because `Kota Sorong` and `Sorong` are different districts.
+2. **Exact match** of the cleaned name against the cleaned column. A match selects every row with that name (Sumenep and Pangkajene Kepulauan have two rows each).
+3. **Short-name table** `Main/assets/region_aliases.json`, maintained by hand: `{"kabupaten": {"Pangkep": "Pangkajene Kepulauan", "Sorsel": "Sorong Selatan", "Toba": "Toba Samosir"}, "provinsi": {}, "province_slivers": [...]}`. Keys are cleaned the same way; each value must be an exact dataset name. C2b ships these three entries; the user adds the names staff use, one line each.
+4. **No match:** stop with `ERROR create_map NOT_FOUND: no kabupaten "Raja Ampatt" | fix: did you mean Raja Ampat? (full list: create_map --list-regions)`. The suggestions are the up-to-three best `thefuzz` scores, ties listed in alphabetical order. They are only text in the message; nothing is selected.
+- **Province-named slivers:** nine `KABUPATEN` rows carry their province's name and are slivers or gap-fillers, not districts (`tests/fixtures.md`, W6): Banten, Jawa Timur, Kalimantan Barat, Kalimantan Timur, Maluku, Maluku Utara, Sulawesi Selatan, Sumatera Barat, Sumatera Utara. They are listed under `province_slivers`. `--kabupaten` with one of them stops with `BAD_ARG: "Maluku" is a province | fix: use --provinsi "Maluku"`, and `list_regions()` leaves them out. They are still selected as part of their province, as today. Gorontalo (a real 2160 km2 district) and Karimun Jawa (its own one-row province) stay selectable as districts.
+- Checked 2026-12-07 on the index: after cleaning, the 530 district names are unique across all provinces, and no `KABUPATEN` value carries a `Kabupaten` prefix. So a district needs no province qualifier. If a future dataset repeats a cleaned name in two provinces, the resolver stops with BAD_ARG naming both provinces; a qualifier syntax is added only then.
+- `--list-regions` prints one line per province, `Province: district, district, ...`, and exits.
+
+**Contract:**
+- `static.resolve_region(provinsi, kabupaten) -> RegionSelection` with:
+  - `keys`: district keys, in `src_order`;
+  - `parts`: `(level, name)` pairs in request order, provinces first, duplicates dropped; this is what the title uses.
+- The legacy resolver returns the same type from `cfg.wilayah`.
+- Errors raise `static.RegionError(code, what, fix)`, a `ValueError` subclass. The CLI prints it as the ERROR line and exits 2. Region errors are raised before any map runs, so NOT_FOUND exits 2 like BAD_ARG.
+- `static.list_regions() -> {province: [district, ...]}`: provinces and districts sorted alphabetically, two-row districts listed once, slivers left out. `--list-regions` and the notebook lists read it.
+- Callers: the CLI, the notebook, `execute()`, and `stress.py` (`_clip_grid_to_wilayah` and its messages, `stress.py:57-86`; `random_config`/`run_stress_test`, `stress.py:205-293`).
+
+**Plumbing:**
+- Today the region reaches `get_basemap` two ways:
+  - as the last item of each processor's `info` tuple (`cfg.wilayah` at `processors.py:94, 128, 176, 191, 247, 262, 353, 379, 461, 484`), passed on by `map_creation.py:244-246`;
+  - by a direct call in `get_verif`, `get_basemap(cfg.wilayah)` at `processors.py:381`, used for the clip that feeds PC/HSS/PSS.
+- `stress.py:66` reads it the same way.
+- All of these become `static.region_request()`, a hashable value built from `cfg`: the legacy string, or the two cleaned name tuples. `get_basemap` keeps its cache key on that value. `map_creation.py` doesn't change.
+- Tests run both verification modes through the new fields.
+- **Rows:** the selected rows are the union of both fields' matches, sorted by `src_order`; a district inside a requested province adds no duplicate rows.
+- **Grey neighbours** exclude the selected rows themselves, by `src_order`. For a one-level request that is the same set as today's exclusion by name (`static.py:248`), because district names are unique.
+
+**Title and narration:**
+- **Title:** built from `parts` with today's mixed-level code (`static.py:259-276`). A one-level request gives exactly today's title for the same names. Mixed titles ("Provinsi A DAN Kabupaten B") were unreachable until now.
+- **Narration:** `narasi._per_province` (`narasi.py:295-296`) narrates per province when the title starts with "Provinsi". A mixed request would then be narrated as if every district's whole province were selected. It also requires that the title contains no "Kabupaten". Mixed and district-only requests are narrated as one region, as district requests are today. Legacy titles are never mixed, so their narration doesn't change.
+
+**Execution log:** the header stays at 15 columns. `logger.py` copies the remote CSV and appends rows under its existing header (`logger.py:95-99`), so a new column would leave its values unnamed. New-field runs write `provinsi: A, B; kabupaten: C` into the `wilayah` column, leaving out an empty part. Legacy runs write `cfg.wilayah` as today. A test appends to an existing old-format log.
+
+**Tests** (A3 for the CLI, C2b for the resolver):
+- each cleaning rule;
+- an alias hit, plus a check that every alias value exists in the index and no alias key equals a different real name after cleaning;
+- NOT_FOUND with suggestions, alphabetical ties included;
+- a province sliver given as `--kabupaten` gives BAD_ARG;
+- `cfg.wilayah` together with a new field gives BAD_ARG, and the two reset transitions above;
+- the legacy path warns once and gives today's `shp_main` for the P0 cases;
+- a mixed request's title and narration;
+- the same `--kabupaten` request gives the same result under several `PYTHONHASHSEED` values.
+- **P0 checker:** C2b extends `tools/diffcheck.py` so a spec can carry `provinsi`/`kabupaten`. The old side then runs the equivalent `wilayah`, for names today's matching resolves correctly. The new-field-only cases (unreachable districts, aliases, errors) are checked in `tests/test_region.py`, since today's code has no right answer to compare against.
 
 ## Phase 0: acceptance harness first
 
@@ -52,7 +114,7 @@ Every later phase is judged by it.
 - HTH with off-grid station coordinates;
 - notebook-style free names that the detector doesn't recognise (e.g. `cfsicjan.csv`, `analisis2601.xls`);
 - duplicate rows, missing values, and points exactly on a district border and on the region edge;
-- `--wilayah` cases:
+- region cases, run through the legacy `cfg.wilayah` path against today's code, and through `--provinsi`/`--kabupaten` (see "Region selection"):
   - a province;
   - a single district;
   - several provinces;
@@ -60,7 +122,8 @@ Every later phase is judged by it.
   - a district stored as two rows (Sumenep, Pangkajene Kepulauan);
   - a name that is both a province and a district (e.g. Maluku; 11 such names);
   - a tall, narrow region;
-  - the smallest district by area.
+  - the smallest district by area;
+  - new fields only: a district that today's matching can't reach (Pangkajene Kepulauan), a short name from the alias table (Pangkep), a district named like a province (Maluku as `--kabupaten`), and an unknown name (stops with NOT_FOUND). For a name today's matching resolves correctly, the new fields must give the same `shp_main`.
 
 0.3 **A differential checker** (kept in the repo, e.g. `tools/diffcheck.py`).
 - **How it runs:** one map twice, old code and new code, each in its own process so `cfg` and the caches can't leak between them.
@@ -106,7 +169,8 @@ A0. **Free the name `create_map`** (user, 2026-12-07: the command and the shared
   - A test checks that each old name warns once and returns the same result as the new name.
 - **Check:** the full test suite passes, and the P0 checker shows identical output before and after.
 
-A1. **Shared run function** `Main/run.py: create_map(entry, paths, wilayah, out_dir, taken=()) -> (name, files, seconds)`, exported as `Main.create_map`.
+A1. **Shared run function** `Main/run.py: create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()) -> (name, files, seconds)`, exported as `Main.create_map`.
+- **Temporary region bridge:** A1 lands in wave 2, before C2b builds the resolver. Until then it sets `cfg.wilayah = ", ".join(provinsi + kabupaten)`, so it runs on today's matching. The bridge is marked `# bridge: removed by C2b` and has no tests of its own. C2b replaces it with the three-field reset ("Region selection").
 - **Starting point:** the per-map part of the untracked `space/runner.py` (`_set_cfg`, `run_map`), copied in as source. The Space itself is not touched or revived.
 - **Input:** one already-resolved map entry, carrying the fields `_set_cfg` reads (`role`, period, version, columns, and the options in its `opsi`). Raw `detect_maps()` output is not enough: it has no `role`, so an ACH file would land in `cfg.file_prakiraan`. There is one options schema, the entry's `opsi`, and no second `options` argument.
 - **Moves with it:**
@@ -126,7 +190,7 @@ A2. **`Main/cli.py`** (argparse) plus `[project.scripts] create_map = "Main.cli:
   - Columns are found with `standard_column`, as for detected files.
   - `--jenis --tipe --skala --year --month --dasarian --version YYYY-MM-DD` set the rest. They are required for HTH, whose filename carries no dates, and for any free-named file.
   - `--jenis Normal` with no input file makes the Normal map.
-- **Required:** `--wilayah` (user, 2026-12-07: no default). Without it the command stops with `ERROR create_map BAD_ARG: --wilayah is required | fix: add --wilayah "Papua Barat, Papua Barat Daya" (provinces or districts, comma-separated)` and exit code 2. The help text and README examples always show it.
+- **Required:** a region, `--provinsi` and/or `--kabupaten` (user, 2026-12-07: no default; matching rules in "Region selection"). With neither, the command stops with `ERROR create_map BAD_ARG: no region given | fix: add --provinsi "Papua Barat, Papua Barat Daya" or --kabupaten "Raja Ampat" (comma-separated; create_map --list-regions shows the names)` and exit code 2. The help text and README examples always show it. `--list-regions` prints the names and exits.
 - **Options:** `--station`, `--out DIR`, `--png-only`, `--no-depth`, `--word`, `--csv`, `--verif-mode`.
 - **Combinations that can't work** stop with BAD_ARG (exit 2) before anything runs. `runner.py:150-152` disables these silently today:
   - `--word` with `--png-only`;
@@ -216,7 +280,12 @@ The package now supplies all of those files itself, so N1 drops the Drive connec
 
 N1. **Rebuild the notebook** on the inventory:
 - **Install:** one cell, `pip install git+...@v1.2` (the release tag from this plan). The tag is created on the reviewed branch head *before* the merge (see the release section), so the pinned reference always exists.
-- **Form:** one cell of `#@param` fields mirroring the CLI options, with the region required (an empty field stops with the same ERROR line).
+- **Form:** one cell of `#@param` fields mirroring the CLI options.
+- **Region:** chosen from lists, not typed (`#@param` dropdowns can't select several items, so these two are `ipywidgets.SelectMultiple`). The two lists are independent, matching the CLI's union:
+  - the first lists the provinces;
+  - the second lists every district as `District (Province)`, sorted by province, then district.
+  
+  Choosing a province never filters or narrows the district list, so Papua Barat + Raja Ampat (in Papua Barat Daya) can be picked. Both lists come from `list_regions()`, so every choice is an exact name. Choosing nothing in both stops with the same ERROR line as the CLI.
 - **Run:** the uploaded files go through the shared resolver (A2: detected names, or a forecast/analysis role field for free names; Normal without a file), then `create_map` once per map, then the files are offered for download.
 - **Input files:** uploaded to the Colab session as today.
 - **Removed:**
@@ -308,23 +377,24 @@ C2.1 **Build script** kept in the repo (`tools/build_idkab.py`). It records the 
 C2.2 **Release:** the files go up on their own data release (e.g. tag `data-v2`, assets `idkab_v2_<key>.feather` and `idkab_v2_grey.feather`, plus `hgt_v2.tif`), so the code releases stay readable. That is 534 assets, under GitHub's 1000-per-release limit. `idkab.feather` and `hgt1.tif` stay on v1.0 for older versions. Uploading is a publish step: the user approves it first.
 
 C2.3 **Loading.**
-- **`load_idkab(wilayah)`:**
-  - **Signature:** it now needs the region, and its national form is removed. Its only caller on `main` is `load_basemap` (`static.py:204`); the notebook is rebuilt in Phase N.
+- **`load_idkab(keys)`:**
+  - **Signature:** it now takes the district keys that `resolve_region` returns (see "Region selection"), and its national form is removed. Its only caller on `main` is `load_basemap` (`static.py:204`); the notebook is rebuilt in Phase N.
   - **What it does:** downloads the requested districts' files and returns them in source order.
-- **Name matching keeps today's rules exactly** (`static.py:178, 216-228`), run against the index's names:
+- **`provinsi`/`kabupaten` requests** resolve by the rules in "Region selection": each field against its own column, exact after cleaning, then the alias table, else NOT_FOUND. Fuzzy matching only suggests names.
+- **Legacy `cfg.wilayah` requests keep today's rules exactly** (`static.py:178, 216-228`), run against the index's names. This is a deprecated path, kept for one release:
   - the `PROVINSI` column is tried first, then `KABUPATEN`;
   - each query goes through `flexible_match` against the set of that column's names: exact, then the "Kota"/"Kabupaten" prefixes, then fuzzy at 80;
   - the first column with any match wins, and the request is resolved at that level only. In a mixed province + district request, a query that only matches the other level is dropped, as today;
   - a matched name selects every row with that name;
   - a name that is both a province and a district resolves as the province.
 
-  Any change to these rules is a separate, approved compatibility change, not part of this plan.
+  These legacy rules don't change; the fix for their faults is the new fields.
 - **`load_basemap()`:**
   - **`shp_main`:** the requested districts' rows, concatenated and then sorted by `src_order`, with the original index restored. It equals today's `idkab[idkab[kolom].isin(found)]` in rows, order, index, attributes and XY.
   - **Grey neighbours:** chosen with **today's filter**, on the index's full-detail bounding boxes (district box within 2 deg of the requested districts). Their geometry is then taken from the grey file, in `src_order`. Filtering on the simplified shapes could drop a district that only just reaches the margin.
   - **Simplify step:** the runtime `simplify(...)` goes, because the grey file is already simplified. `simplify_others=False` downloads the neighbours' full-detail files instead; no current caller passes it.
   - **PNG-only:** the grey file is downloaded only when grey areas are drawn (`include_others` and not `png_only`, `map_creation.py:305`).
-  - **Title:** `nama_wilayah` is built exactly as today.
+  - **Title:** `nama_wilayah` is built exactly as today for the legacy path. For the new fields it follows the "Region selection" title rule.
 - **Downloads** go to a temporary file, are checked against the index checksum, then renamed into place.
 - **Caches:** the disk and memory caches are keyed by dataset version and region; `_idkab_cache` becomes one entry per district key plus the grey file.
 
@@ -332,7 +402,8 @@ C2.4 **Testing before the upload:** C2b's tests point the downloader at a local 
 
 C2.5 **Checks:**
 - the P0 checker shows exact rows, counts, metrics and row order on every fixture, HTH included. Only the grey pixels may differ;
-- for every P0 `--wilayah` case: `shp_main` equals today's in rows, order, index, attributes and XY, and the matched names are the same;
+- for every P0 region case on the legacy `cfg.wilayah` path: `shp_main` equals today's in rows, order, index, attributes and XY, and the matched names are the same;
+- for the same names given through `--provinsi`/`--kabupaten`, wherever today's matching was right, `shp_main` is identical; the new-field-only cases select the intended districts;
 - the set of grey districts is identical to today's for the same cases;
 - renders at province view and at the smallest district view look right (no gaps, doubled lines or triangle islands), compared with today's `main`;
 - a second run downloads nothing;
@@ -402,9 +473,9 @@ Who does what:
 | A0 rename drawer | `Main/map_creation.py` (rename + deprecated wrappers), `Main/processors.py` (import and calls only), `Main/__init__.py`, `tests/test_fallbacks.py`, `tests/test_deprecated.py`, `CLAUDE.md`, `AGENTS.md` | P0a, P0b (for the before/after check) |
 | A1 run function | `Main/run.py`, `Main/__init__.py` (export), `tests/test_run.py` (run part) | P0, A0 merged |
 | D1 package assets | `Main/assets/` (templates, docx, normals), `Main/static.py` (download/redownload), `Main/template.py`, `Main/processors.py`, `Main/word.py`, `pyproject.toml` (package data), `tests/test_assets.py` | P0 merged |
-| A2 CLI + resolver + tests (A3) | `Main/cli.py`, `Main/run.py` (resolver), `pyproject.toml` (`[project.scripts]`), `tests/test_cli.py`, `tests/test_run.py` (resolver part) | A1, D1 merged |
-| C2b region loading + depth switch | `Main/static.py` (`load_basemap`, `load_idkab`, `get_hgt_data`, downloads, caches), `Main/config.py`, `Main/assets/` index, `tests/test_region.py` | D1, C1a, C2a merged |
-| A5 Bias depth | `Main/processors.py` (`bias_map` only), `tests/` Bias case | A0, D1 merged (same file) |
+| A2 CLI + resolver + tests (A3) | `Main/cli.py`, `Main/run.py` (resolver), `pyproject.toml` (`[project.scripts]`), `tests/test_cli.py`, `tests/test_run.py` (resolver part) | A1, D1, C2b merged |
+| C2b region loading + depth switch | `Main/static.py` (`load_basemap`, `load_idkab`, `resolve_region`, `list_regions`, `region_request`, `get_hgt_data`, downloads, caches), `Main/config.py` (`provinsi`, `kabupaten`, `wilayah` deprecation), `Main/assets/` index and `region_aliases.json`, `Main/processors.py` (the region reads only, including `get_verif`'s direct `get_basemap` call), `Main/logger.py` (the `wilayah` value), `Main/stress.py` (region only), `Main/narasi.py` (`_per_province` only), `Main/run.py` (A1's bridge only), `tools/diffcheck.py` (region spec fields), `tests/test_region.py` | A1, D1, C1a, C2a merged |
+| A5 Bias depth | `Main/processors.py` (`bias_map` only), `tests/` Bias case | A0, D1, C2b merged (same file) |
 | D2b fonts | `Main/static.py` (`font_path`), `Main/assets/fonts/`, `Main/config.py`, `Main/map_creation.py` and `Main/processors.py` (font family only) | C2b, A5 merged (same files) |
 | A4 README | `README.md` | A2, C2b merged |
 | N1 notebook rebuild | `Prakiraan.ipynb` | N0; A2, C2b merged |
@@ -420,10 +491,10 @@ Who does what:
    - C1a, C2a: Codex builds and runs the build scripts and reports sizes and checksums. Nothing is uploaded yet.
 2. **Wave 2, in parallel:** A1 and D1. Their files don't overlap.
    - Both are Codex builds, each checked with the P0 checker before merging.
-3. **Wave 3, in parallel:** A2, C2b and A5.
-   - A2 is a Codex build. It owns `pyproject.toml` and `Main/run.py` in this wave.
-   - C2b is a Codex build with the risky review. It tests against a local copy of C2a's outputs (C2.4) and owns `static.py` and `config.py` in this wave.
-   - A5 is a small edit by a sonnet agent, with the Bias renders checked by Claude. It is the only job in this wave that writes `processors.py`.
+3. **Wave 3, C2b alone; then wave 3b, A2 and A5 in parallel.** C2b goes first because A2 calls its resolver and A5 writes the same `processors.py`.
+   - C2b is a Codex build with the risky review. It tests against a local copy of C2a's outputs (C2.4) and owns every file in its ownership row while it runs, including A1's bridge line in `Main/run.py`.
+   - A2 is a Codex build. It owns `pyproject.toml`, `Main/cli.py` and `Main/run.py` in wave 3b, and calls C2b's `resolve_region`/`list_regions` directly; no stub.
+   - A5 is a small edit by a sonnet agent, with the Bias renders checked by Claude. It is the only wave 3b job that writes `processors.py`.
    - After the merge: the CLI integration run over all fixtures (A3).
 4. **Wave 4, in parallel:** D2b, A4 and N1.
    - D2b is a Codex build.
@@ -465,7 +536,7 @@ Who does what:
   2. Tag `v1.2` on the tested branch head (final step 4). The notebook on the branch already installs `@v1.2`, so it works the moment it reaches `main`.
   3. Push the branch and tag, and open the PR to `main`. The release notes cover:
      - the `create_map` rename and its migration;
-     - the required `--wilayah`;
+     - the required `--provinsi`/`--kabupaten`, and `cfg.wilayah` deprecated (exact matching; short names via the alias table);
      - the font, grey-area and depth changes;
      - Bias without depth.
   4. The user merges it, as a merge commit or fast-forward, so the tagged commit is in `main`'s history.
@@ -474,12 +545,12 @@ Who does what:
 
 Settled 2026-12-07:
 - Names: the command and the function are both `create_map`, with underscores and no hyphen alias. The old drawer becomes `draw_map`, with `draw_scatter_map` beside it.
-- `--wilayah` is required.
+- A region is required: `--provinsi` and/or `--kabupaten`, each matched exactly against its own column (after cleaning and an alias table), with fuzzy matching only in error suggestions. `cfg.wilayah` stays one release as a deprecated path with today's rules. The notebook picks regions from lists. Details in "Region selection".
 - The env is `work`.
 - The notebook moves onto the package (Phase N) and drops Google Drive and the sign-in step.
 - Bias follows the depth switch (A5).
 - Boundaries (C2):
-  - `load_idkab(wilayah)` downloads only the requested districts at full detail, plus one grey file built with `coverage_simplify` at 0.001 deg;
+  - `load_idkab(keys)` downloads only the requested districts at full detail, plus one grey file built with `coverage_simplify` at 0.001 deg;
   - the national form of `load_idkab` is removed;
   - no overlap check on the source boundaries.
 - Fonts: Liberation Sans everywhere on the maps, with labels in Regular.
@@ -530,3 +601,17 @@ The verdict was "needs changes". Each finding was checked against the code. Fold
 - **README:** a full factual pass (A4).
 - **Grey file** skipped for PNG-only maps (C2.3).
 - **Codex's extras:** the manifest (0.4), build-only shapely requirement (C2.1), and the older-release smoke test (final step 6).
+
+## Review record (Codex + Antigravity, 2026-12-07, region selection)
+
+Both reviewed the "Region selection" change against the code. Taken, each checked against the code first:
+- **`get_verif`'s direct lookup** (`processors.py:381`) was missing from the plumbing (Codex, Antigravity).
+- **Log header:** appending columns would leave them unnamed under the old header, so the region goes into the existing `wilayah` column (Codex, Antigravity).
+- **Notebook lists:** a district list filtered by province couldn't express a cross-province union; the lists are now independent (Codex).
+- **Wave order:** A1 couldn't set the new fields before C2b, so there is a temporary bridge, C2b runs alone, and A2 and A5 run after it (Codex, Antigravity).
+- **Resets between legacy and new runs:** added (Codex, Antigravity).
+- **Mixed-request narration:** decided by the "Provinsi" title prefix, now excludes titles that contain "Kabupaten" (Antigravity).
+- **Province-named slivers:** stop under `--kabupaten` (Antigravity).
+- **Smaller gaps:** the `FutureWarning` instead of `DeprecationWarning`, the contract and error types, the cleaning details, the exit code for NOT_FOUND, `list_regions` format, `stress.py` ranges, and diffcheck ownership (Antigravity).
+
+Not taken: that the legacy path still has today's faults. That is by design for one release, and the warning says so.
