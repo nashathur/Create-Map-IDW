@@ -1,0 +1,144 @@
+import json
+from pathlib import Path
+import subprocess
+
+import geopandas as gpd
+from PIL import Image
+
+from tools import diffcheck
+
+
+def test_image_diff_reports_changed_grid_region(tmp_path):
+    a = Image.new("RGBA", (8, 8), (0, 0, 0, 255))
+    b = a.copy()
+    for x in range(4, 6):
+        for y in range(0, 2):
+            b.putpixel((x, y), (255, 0, 0, 255))
+    pa, pb, mask = tmp_path / "a.png", tmp_path / "b.png", tmp_path / "mask.png"
+    a.save(pa); b.save(pb)
+    result = diffcheck._image_diff(pa, pb, mask)
+    assert not result["identical"]
+    assert result["different_pixels"] == 4
+    changed = [r for r in result["regions"] if r["changed_pixels"]]
+    assert changed == [{"region": "r1c3", "changed_pixels": 4, "bbox": [4, 0, 5, 1]}]
+    assert len([r for r in result["regions"] if r["changed_pixels"] == 0]) == 15
+    assert Image.open(mask).getpixel((4, 0)) == 255
+
+
+def test_frame_compare_detects_order_and_multiplicity():
+    first = gpd.GeoDataFrame({"value": [1, 2]}, geometry=gpd.points_from_xy([0, 1], [0, 1]), crs="EPSG:4326")
+    reordered = first.iloc[::-1].copy()
+    duplicated = gpd.GeoDataFrame({"value": [1, 1]}, geometry=gpd.points_from_xy([0, 0], [0, 0]), crs="EPSG:4326")
+    singleton = duplicated.iloc[:1].copy()
+    assert diffcheck._frame(first) != diffcheck._frame(reordered)
+    assert diffcheck._frame(duplicated) != diffcheck._frame(singleton)
+
+
+def test_bad_argument_is_one_error_line(tmp_path, capsys):
+    result = diffcheck.main(["--old", ".", "--new", "."])
+    captured = capsys.readouterr()
+    assert result == 2
+    assert captured.out == ""
+    assert len(captured.err.splitlines()) == 1
+    assert captured.err.startswith("ERROR diffcheck BAD_ARG:")
+    assert "provide --spec/--spec-list" in captured.err
+
+
+def test_empty_expected_captures_fail_as_missing(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(); new.mkdir()
+    (old / "captures.json").write_text("{}", encoding="utf-8")
+    (new / "captures.json").write_text("{}", encoding="utf-8")
+    lines, failed = diffcheck._compare(old, new, "empty", {
+        "jenis_peta": "Prakiraan", "tipe": "Curah Hujan", "wilayah": "Raja Ampat"
+    }, False, tmp_path)
+    assert failed
+    assert any("clip: MISSING" in line for line in lines)
+    assert any("raw PNGs: MISSING" in line for line in lines)
+    assert any("final PNGs: MISSING" in line for line in lines)
+
+
+def test_unrequested_csv_is_skipped(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(); new.mkdir()
+    capture = {"clip": [{"rows": [1]}], "joins": [{"rows": [1]}], "basemaps": [{"rows": [1]}],
+               "plot_data": [{"value": "CH"}], "overlay_data": [{"value": "CH"}]}
+    for folder in (old, new):
+        (folder / "captures.json").write_text(json.dumps(capture), encoding="utf-8")
+        Image.new("RGBA", (1, 1)).save(folder / "raw-00.png")
+        Image.new("RGBA", (1, 1)).save(folder / "final-00.png")
+    lines, failed = diffcheck._compare(old, new, "skip", {
+        "jenis_peta": "Prakiraan", "tipe": "Curah Hujan", "wilayah": "Raja Ampat"
+    }, False, tmp_path)
+    assert not failed
+    assert "  csv: SKIPPED (not requested)" in lines
+
+
+def test_main_import_outside_selected_tree_is_rejected(tmp_path):
+    class Module:
+        __file__ = str(tmp_path / "elsewhere" / "Main" / "__init__.py")
+    try:
+        diffcheck._assert_main_tree(Module(), tmp_path / "selected")
+    except RuntimeError as exc:
+        assert "imported from outside selected code tree" in str(exc)
+    else:
+        raise AssertionError("outside Main import was accepted")
+
+
+def test_relative_fixture_path_is_resolved_from_spec_folder(tmp_path, monkeypatch, capsys):
+    spec_dir = tmp_path / "specs"
+    spec_dir.mkdir()
+    fixture = spec_dir / "input.csv"
+    fixture.write_text("x\n1\n", encoding="utf-8")
+    spec_path = spec_dir / "map.json"
+    spec_path.write_text(json.dumps({
+        "jenis_peta": "Prakiraan", "tipe": "Curah Hujan", "wilayah": "Raja Ampat",
+        "file_prakiraan": "input.csv"
+    }), encoding="utf-8")
+    seen = []
+    def failed(command, **kwargs):
+        if "--_worker" in command:
+            payload = Path(command[4])
+            seen.append(json.loads(payload.read_text(encoding="utf-8"))["file_prakiraan"])
+            return subprocess.CompletedProcess(command, 1, "", "worker failed\n")
+        return subprocess.CompletedProcess(command, 0, "", "")
+    monkeypatch.setattr(diffcheck.subprocess, "run", failed)
+    diffcheck.main(["--old", str(tmp_path), "--new", str(tmp_path), "--spec", str(spec_path), "--out", str(tmp_path / "out")])
+    capsys.readouterr()
+    assert seen == [str(fixture.resolve())]
+
+
+def test_frame_uses_xy_wkb_and_reports_dimension_difference(tmp_path):
+    two_d = gpd.GeoDataFrame({"value": [1]}, geometry=gpd.points_from_xy([1], [2]), crs="EPSG:4326")
+    three_d = gpd.GeoDataFrame({"value": [1]}, geometry=gpd.GeoSeries.from_wkt(["POINT Z (1 2 3)"], crs="EPSG:4326"))
+    left, right = diffcheck._frame(two_d), diffcheck._frame(three_d)
+    assert diffcheck._without_dimensions(left) == diffcheck._without_dimensions(right)
+    assert left["coordinate_dimensions"] == [2]
+    assert right["coordinate_dimensions"] == [3]
+
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(); new.mkdir()
+    shared = {"joins": [], "basemaps": [], "plot_data": [{}], "overlay_data": [{}]}
+    (old / "captures.json").write_text(json.dumps({**shared, "clip": [left]}), encoding="utf-8")
+    (new / "captures.json").write_text(json.dumps({**shared, "clip": [right]}), encoding="utf-8")
+    lines, failed = diffcheck._compare(old, new, "dimension", {
+        "jenis_peta": "Prakiraan", "tipe": "Curah Hujan", "wilayah": "Raja Ampat"
+    }, False, tmp_path)
+    assert any("clip: WARN coordinate dimensions [2] != [3]" in line for line in lines)
+    assert not any("clip: DIFF" in line for line in lines)
+
+
+def test_subprocess_failure_logs_stderr_and_emits_one_error(tmp_path, monkeypatch, capsys):
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"jenis_peta": "Prakiraan", "tipe": "Curah Hujan", "wilayah": "Raja Ampat"}), encoding="utf-8")
+    def failed(*args, **kwargs):
+        return subprocess.CompletedProcess(args[0], 1, "", "ValueError: expected fixture failure\n")
+    monkeypatch.setattr(diffcheck.subprocess, "run", failed)
+    rc = diffcheck.main(["--old", str(tmp_path), "--new", str(tmp_path), "--spec", str(spec), "--out", str(tmp_path / "out")])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert len(captured.err.splitlines()) == 1
+    assert "ERROR diffcheck TOOL_FAILED:" in captured.err
+    logs = list((tmp_path / "out" / "logs").glob("*.log"))
+    assert len(logs) == 1
+    assert "expected fixture failure" in logs[0].read_text(encoding="utf-8")
