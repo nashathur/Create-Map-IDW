@@ -26,13 +26,14 @@ warnings.filterwarnings("ignore")
 TOOL = "make_fixtures"
 ROOT = Path(__file__).resolve().parents[1]
 REAL = Path(r"D:\Create-Map-IDW\_localrun\test_data")
-DL = Path(os.path.expanduser(r"~\Downloads"))
 OUT = Path(r"D:\Create-Map-IDW\_localrun\fixtures")
-IDKAB = Path(os.path.expanduser(r"~\.create_map_idw\static_data\idkab.feather"))
+STATIC = Path(os.environ.get("CREATE_MAP_IDW_CACHE_DIR") or os.path.expanduser(r"~\.create_map_idw\static_data"))
+IDKAB = STATIC / "idkab.feather"
 
 PCH = REAL / "pch_ensMean.2026.01_ver_2025.12.01.csv"
 BLEND = REAL / "BlendGSMAP_POS.202601.xls"
-PCH_DAS = DL / "pch_det.2025.04.das.3_ver_2025.04.21.csv"
+PCH_DAS = REAL / "pch_det.2025.04.das.3_ver_2025.04.21.csv"
+HTH = REAL / "HTH.csv"
 
 N_DUP, N_CONFLICT, N_MISSING, N_PER_BORDER = 30, 6, 40, 12
 
@@ -112,9 +113,10 @@ def build():
     for i, ln in enumerate(body):
         out.append(ln)
         if i in conf:
-            a, b = ln.rstrip("\n").split(","), body[i + 1].rstrip("\n").split(",")
+            k = i + 1 if i + 1 < len(body) else i - 1  # last row: borrow from the row before
+            a, b = ln.rstrip("\r\n").split(","), body[k].rstrip("\r\n").split(",")
             out.append(",".join(a[:3] + b[3:]) + "\n")
-            rec.append({"row": i, "LON": a[1], "LAT": a[2], "VAL_orig": a[3], "VAL_copied_from_row": i + 1, "VAL_new": b[3]})
+            rec.append({"row": i, "LON": a[1], "LAT": a[2], "VAL_orig": a[3], "VAL_copied_from_row": k, "VAL_new": b[3]})
     write_lines(OUT / "dup_conflict" / name, [head] + out)
     recipes["dup_conflict"] = {"file": str(OUT / "dup_conflict" / name),
                                "rule": "same NOGRID/LON/LAT repeated after the original, VAL/MIN/MAX taken from the next real row",
@@ -126,7 +128,7 @@ def build():
     out = []
     for i, ln in enumerate(body):
         if i in miss:
-            f = ln.rstrip("\n").split(",")
+            f = ln.rstrip("\r\n").split(",")
             f[3] = ""
             if i in blank_all:
                 f[4] = f[5] = ""
@@ -164,7 +166,7 @@ def build():
     rows, new_lines = [], []
     for kind, (vx, vy) in picks:
         j = int(np.argmin((xy[:, 0] - vx) ** 2 + (xy[:, 1] - vy) ** 2))
-        f = body[j].rstrip("\n").split(",")
+        f = body[j].rstrip("\r\n").split(",")
         f[1], f[2] = repr(float(vx)), repr(float(vy))
         new_lines.append(",".join(f) + "\n")
         rx, ry = round(vx, 2), round(vy, 2)
@@ -196,6 +198,68 @@ def build():
                     "distance_to_nearest_border_deg": float(min(r.geometry.boundary.distance(p) for r in near.itertuples())) if len(near) else None})
     recipes["natural_border_grid_points"] = nat
 
+    # (c3) HTH stations exactly on a border. The HTH loader (Main/processors.py load_hth) does not round
+    # LON/LAT, so full-precision vertices survive there (the forecast/analysis loaders round to 2 dp).
+    need(HTH, "HTH csv")
+    htext = HTH.read_bytes().decode("utf-8")
+    eol = "\r\n" if "\r\n" in htext else "\n"
+    hlines = htext.splitlines()
+    hdf = pd.read_csv(HTH, sep=";")
+    hxy = hdf[["LON", "LAT"]].to_numpy()
+    union_pb = pb.geometry.union_all()
+    outer = set(c[:2] for poly in (union_pb.geoms if hasattr(union_pb, "geoms") else [union_pb]) for c in poly.exterior.coords)
+    outer_vertices = sorted(v for v in outer if v in d)  # vertices that are also exact idkab vertices
+
+    def survives_loader(vs):
+        """Vertices whose repr() text the HTH loader's pandas call (sep=None, python engine) reads back bitwise equal.
+        That parser is not correctly rounded: a fifth to a quarter of the vertices come back one or two ulp off."""
+        txt = "LON;LAT\n" + "".join(f"{x!r};{y!r}\n" for x, y in vs)
+        t = pd.read_csv(io.StringIO(txt), sep=None, engine="python")
+        t[["LON", "LAT"]] = t[["LON", "LAT"]].apply(pd.to_numeric, errors="coerce")
+        return [v for v, a, b in zip(vs, t.LON, t.LAT) if a == v[0] and b == v[1]]
+
+    shared_ok, outer_ok = survives_loader(shared), survives_loader(outer_vertices)
+    recipes["hth_border_loader_roundtrip"] = {"shared": [len(shared_ok), len(shared)], "outer": [len(outer_ok), len(outer_vertices)]}
+    hpicks = [("district_shared_vertex", v) for v in spread(shared_ok, 6)] + \
+             [("papua_barat_union_outer_vertex", v) for v in spread(outer_ok, 6)]
+    hrows, hnew = [], []
+    for k, (kind, (vx, vy)) in enumerate(hpicks, 1):
+        j = int(np.argmin((hxy[:, 0] - vx) ** 2 + (hxy[:, 1] - vy) ** 2))
+        f = hlines[j + 1].split(";")
+        f[0], f[1] = str(len(hdf) + k), f"{f[1]}_border{k}"
+        f[2], f[3] = repr(float(vx)), repr(float(vy))
+        hnew.append(";".join(f))
+        rec = {"POS": f[1], "kind": kind, "LON": f[2], "LAT": f[3], "values_from_station": str(hdf.POS[j]),
+               "districts": sorted(pb.loc[list(d[(vx, vy)]), "KABUPATEN"])}
+        hrows.append(rec)
+    hpath = OUT / "hth_border" / "HTH.csv"
+    write_lines(hpath, [eol.join(hlines + hnew) + eol])
+
+    # read it back with the package's own loader: appended points must equal the vertices bitwise
+    sys.path.insert(0, str(ROOT))
+    from Main.config import cfg
+    from Main.processors import load_hth
+    cfg.file_hth = str(hpath)
+    with contextlib.redirect_stdout(io.StringIO()):
+        back = load_hth()
+    if len(back) != len(hdf) + len(hpicks):
+        fail("INTERNAL", f"HTH loader returned {len(back)} rows, expected {len(hdf) + len(hpicks)}", "inspect the written file")
+    for k, ((kind, (vx, vy)), rec) in enumerate(zip(hpicks, hrows)):
+        row = back.iloc[len(hdf) + k]
+        exact = bool(row.LON == vx and row.LAT == vy)
+        inside = bool(Point(row.LON, row.LAT).intersects(g.geometry[list(d[(vx, vy)])[0]]))
+        rec["loaded_bitwise_equal"], rec["intersects_its_district"] = exact, inside
+        if not (exact and inside):
+            fail("INTERNAL", f"HTH border point {rec['POS']} loaded as ({row.LON!r}, {row.LAT!r}), vertex is ({vx!r}, {vy!r}); "
+                 f"bitwise_equal={exact}, intersects={inside}", "the HTH loader does not keep full precision; report this")
+    recipes["hth_border"] = {"file": str(hpath), "source": str(HTH),
+                             "rule": "all 27 real rows, then 12 appended rows whose LON/LAT are exact idkab.feather vertices written with repr(float): "
+                                     "6 shared by two Papua Barat / Papua Barat Daya districts, 6 on the outer ring of the Papua Barat + Papua Barat Daya union; "
+                                     "No. continues the count, POS = nearest real station + _border<n>, HTH and INDEKS_HTH copied from it. "
+                                     "Only vertices whose text the loader's pandas parser reads back bitwise equal are used (see hth_border_loader_roundtrip). "
+                                     "Verified with Main.processors.load_hth: each appended LON/LAT equals the vertex bitwise and intersects its district.",
+                             "points": hrows}
+
     # free names the detector does not recognise (plain copies of real files)
     free = OUT / "free"
     free.mkdir(parents=True, exist_ok=True)
@@ -211,7 +275,7 @@ def build():
 
     (OUT / "recipes.json").write_text(json.dumps(recipes, indent=1, default=str), encoding="utf-8")
     print(f"built {OUT}")
-    for k in ("dup", "dup_conflict", "missing", "missing_ch", "border_raw", "psh"):
+    for k in ("dup", "dup_conflict", "missing", "missing_ch", "border_raw", "hth_border", "psh"):
         print("  ", k, recipes[k]["file"])
     print("   free:", list(recipes["free"]))
     return recipes
@@ -270,6 +334,9 @@ def wilayah():
             "Sulawesi Barat", "Kapuas", "Kota Magelang", "Maluku", "Gorontalo", "Merauke, Boven Digoel"]],
     }
     print(json.dumps(out, indent=1, default=str))
+    bad = [c["query"] for c in out["cases"] if "error" in c]
+    if bad:
+        fail("TOOL_FAILED", f"wilayah cases did not resolve: {bad}", "check Main/static.py load_basemap and idkab.feather")
 
 
 if __name__ == "__main__":

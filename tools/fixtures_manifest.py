@@ -3,10 +3,13 @@
     python tools/fixtures_manifest.py                 # check hashes in fixtures.md, write the manifest
     python tools/fixtures_manifest.py --update-md     # first fill the sha256 and size cells of fixtures.md
 
-fixtures.md rows read by this tool: table rows whose first cell is an id such as
-PCH-M and whose fourth cell holds one backticked absolute path:
-    | id | covers | file | `D:\\path\\file.csv` | sha256 | size | how to get |
-The manifest keeps whatever a later job put under "generated_assets".
+fixtures.md tables read by this tool (found by their header row; rows start with an id such as PCH-M):
+    | id | covers | file | path | sha256 | size | how to get |   fixtures; path cell holds one backticked path
+    | id | file | path | how built |                              "Generated assets", hashed into the manifest
+A path may be Windows or POSIX. A fixture row without a backticked path is an error; a generated
+asset that is not built yet gets a WARN and is recorded as missing. The manifest keeps other ids
+a later job put under "generated_assets".
+The static folder is CREATE_MAP_IDW_CACHE_DIR if set, else ~/.create_map_idw/static_data.
 Run in the conda env `work`; it reads the static_data folder and the installed libraries.
 """
 import argparse
@@ -22,9 +25,9 @@ TOOL = "fixtures_manifest"
 ROOT = Path(__file__).resolve().parents[1]
 MD = ROOT / "tests" / "fixtures.md"
 MANIFEST = ROOT / "tests" / "fixtures_manifest.json"
-STATIC = Path(os.path.expanduser(r"~\.create_map_idw\static_data"))
+STATIC = Path(os.environ.get("CREATE_MAP_IDW_CACHE_DIR") or os.path.expanduser(r"~\.create_map_idw\static_data"))
 ROW = re.compile(r"^\|\s*([A-Z][A-Z0-9-]*)\s*\|")
-PATH = re.compile(r"`([A-Za-z]:\\[^`]+)`")
+PATH = re.compile(r"`([A-Za-z]:[\\/][^`]+|/[^`]+)`")
 BASELINE = re.compile(r"Baseline SHA:\s*`([0-9a-f]{40})`")
 
 
@@ -48,34 +51,51 @@ def parse_md():
     m = BASELINE.search(text)
     if not m:
         fail("BAD_INPUT", "no 'Baseline SHA: `<40 hex>`' line in fixtures.md", "add the full SHA of origin/main")
-    rows = []
+    rows, assets, header = [], [], None
     for n, line in enumerate(text.splitlines(), 1):
-        if not ROW.match(line):
+        if not line.startswith("|"):
+            header = None
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        p = PATH.search(cells[3]) if len(cells) > 3 else None
-        if p:
-            if len(cells) < 6:
-                fail("BAD_INPUT", f"fixtures.md line {n}: fixture {cells[0]} has fewer than 6 cells", "use the 7-column fixture table")
-            rows.append({"line": n, "id": cells[0], "path": p.group(1), "sha": cells[4], "size": cells[5]})
+        if cells[0] == "id":
+            low = [c.lower() for c in cells]
+            if "path" in low and "sha256" in low:
+                header = ("fixture", low.index("path"), low.index("sha256"), low.index("size"), len(low))
+            elif "path" in low and "how built" in low:
+                header = ("asset", low.index("path"), None, None, len(low))
+            else:
+                header = None
+            continue
+        if header is None or not ROW.match(line):
+            continue
+        kind, ip, isha, isize, ncell = header
+        if len(cells) < ncell:
+            fail("BAD_INPUT", f"fixtures.md line {n}: row {cells[0]} has {len(cells)} cells, its table has {ncell}", "fix the row")
+        p = PATH.search(cells[ip])
+        if not p:
+            fail("BAD_INPUT", f"fixtures.md line {n}: row {cells[0]} has no backticked path in its path cell", "write the path in backticks")
+        if kind == "fixture":
+            rows.append({"line": n, "id": cells[0], "path": p.group(1), "sha": cells[isha], "size": cells[isize]})
+        else:
+            assets.append({"id": cells[0], "path": p.group(1)})
     if not rows:
         fail("BAD_INPUT", "no fixture rows found in fixtures.md", "check the table format in the header of fixtures_manifest.py")
-    ids = [r["id"] for r in rows]
+    ids = [r["id"] for r in rows + assets]
     dup = sorted({i for i in ids if ids.count(i) > 1})
     if dup:
         fail("BAD_INPUT", f"duplicate fixture ids {dup}", "make ids unique")
-    return text, m.group(1), rows
+    return text, m.group(1), rows, assets
 
 
 def versions():
-    import importlib
+    from importlib import metadata
     out = {"python": sys.version.split()[0]}
-    for mod in ("numpy", "pandas", "geopandas", "shapely", "pyproj", "scipy", "matplotlib", "rasterio", "PIL",
-                "pyarrow", "xlrd", "openpyxl", "thefuzz"):
+    for dist in ("numpy", "pandas", "geopandas", "shapely", "pyproj", "scipy", "matplotlib", "rasterio", "Pillow",
+                 "pyarrow", "xlrd", "openpyxl", "thefuzz", "rioxarray", "xarray", "docxtpl", "python-docx"):
         try:
-            out["Pillow" if mod == "PIL" else mod] = importlib.import_module(mod).__version__
+            out[dist] = metadata.version(dist)
         except Exception as e:  # noqa: BLE001
-            out[mod] = f"unavailable ({type(e).__name__})"
+            out[dist] = f"unavailable ({type(e).__name__})"
     try:
         import shapely
         out["GEOS"] = shapely.geos_version_string
@@ -94,7 +114,7 @@ def main():
     ap.add_argument("--update-md", action="store_true", help="write the computed sha256 and size into fixtures.md first")
     args = ap.parse_args()
 
-    text, baseline, rows = parse_md()
+    text, baseline, rows, assets = parse_md()
     for r in rows:
         if not os.path.isfile(r["path"]):
             fail("NOT_FOUND", f"fixture {r['id']} missing: {r['path']}",
@@ -105,6 +125,7 @@ def main():
         lines = text.splitlines()
         for r in rows:
             cells = lines[r["line"] - 1].strip().strip("|").split("|")
+            # the fixture table's sha256 and size cells (columns 5 and 6)
             cells[4], cells[5] = f" {r['calc_sha']} ", f" {r['calc_size']} "
             lines[r["line"] - 1] = "|" + "|".join(cells) + "|"
         MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -134,6 +155,13 @@ def main():
             kept = json.loads(MANIFEST.read_text(encoding="utf-8")).get("generated_assets", {})
         except ValueError:
             fail("BAD_INPUT", f"{MANIFEST} is not valid JSON", "delete it and rerun")
+    for a in assets:
+        if os.path.isfile(a["path"]):
+            kept[a["id"]] = {"path": a["path"], "sha256": sha256(a["path"]), "size": os.path.getsize(a["path"])}
+        else:
+            print(f"WARN {TOOL} ASSET_MISSING: generated asset {a['id']} not built: {a['path']} | fix: build it (see its 'how built' cell)",
+                  file=sys.stderr)
+            kept[a["id"]] = {"path": a["path"], "missing": True}
 
     manifest = {
         "baseline": {"ref": "origin/main", "sha": baseline},

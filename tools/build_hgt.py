@@ -11,7 +11,15 @@ import sys
 import tempfile
 
 
-DEFAULT_SRC = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".create_map_idw" / "static_data" / "hgt1.tif"
+def _default_static_dir() -> Path:
+    # Same order as Main/config.py _resolve_cache_dir (Colab is not a case here).
+    env = os.environ.get("CREATE_MAP_IDW_CACHE_DIR")
+    if env:
+        return Path(env)
+    return Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".create_map_idw" / "static_data"
+
+
+DEFAULT_SRC = _default_static_dir() / "hgt1.tif"
 
 
 class BuildError(Exception):
@@ -88,6 +96,10 @@ def build(src_path: Path, out_path: Path, render_path: Path | None) -> dict:
     if not src_path.is_file():
         raise BuildError("NOT_FOUND", f"source raster not found: {src_path}", "check --src or restore hgt1.tif")
 
+    same = os.path.samefile(src_path, out_path) if out_path.exists() else src_path.resolve() == out_path.resolve()
+    if same:
+        raise BuildError("BAD_ARG", f"--src and --out are the same file: {out_path}", "give --out a different path")
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Path | None = None
     manifest_path = Path(str(out_path) + ".json")
@@ -95,11 +107,16 @@ def build(src_path: Path, out_path: Path, render_path: Path | None) -> dict:
         with rasterio.open(src_path) as source:
             if source.width < 2 or source.height < 2:
                 raise BuildError("BAD_ARG", "source raster must be at least 2 by 2 pixels", "provide a valid hgt1.tif raster")
+            if source.width % 2 or source.height % 2:
+                raise BuildError("BAD_INPUT", f"source raster size {source.width}x{source.height} has an odd side; the output transform is scaled by exactly 2",
+                                 "crop the source to even width and height")
+            # float64 so the average is not rounded to int16 before the 10 m rounding
             values = source.read(
                 1,
                 out_shape=(source.height // 2, source.width // 2),
                 masked=True,
                 resampling=Resampling.average,
+                out_dtype="float64",
             )
             profile = source.profile.copy()
             transform = source.transform @ source.transform.scale(2, 2)
@@ -107,7 +124,12 @@ def build(src_path: Path, out_path: Path, render_path: Path | None) -> dict:
             source_crs = source.crs
 
         # A masked read lets GDAL's average resampler ignore nodata/masked source pixels.
-        rounded = (np.round(np.asarray(values.data, dtype=np.float64) / 10.0) * 10.0).astype(np.int16)
+        lo, hi = -32768, 32767  # int16 range without the nodata value
+        if source_nodata == lo:
+            lo += 1
+        if source_nodata == hi:
+            hi -= 1
+        rounded = np.clip(np.round(np.asarray(values.data, dtype=np.float64) / 10.0) * 10.0, lo, hi).astype(np.int16)
         if np.ma.isMaskedArray(values) and np.ma.getmaskarray(values).any():
             rounded[np.ma.getmaskarray(values)] = source_nodata if source_nodata is not None else 0
         profile.update(
@@ -131,12 +153,15 @@ def build(src_path: Path, out_path: Path, render_path: Path | None) -> dict:
         temp_path = Path(temp_name)
         with rasterio.open(temp_path, "w", **profile) as destination:
             destination.write(rounded, 1)
+
+        # Validate the written temp file before it can replace a previous output.
+        with rasterio.open(temp_path) as written:
+            valid = written.read(1, masked=True).compressed()
+        if valid.size == 0:
+            raise BuildError("TOOL_FAILED", "output raster contains no valid depth values; previous output left untouched",
+                             "check the source raster nodata metadata")
         os.replace(temp_path, out_path)
         temp_path = None
-
-        valid = rounded if source_nodata is None else rounded[rounded != source_nodata]
-        if valid.size == 0:
-            raise BuildError("TOOL_FAILED", "output raster contains no valid depth values", "check the source raster nodata metadata")
 
         facts = {
             "output": str(out_path),

@@ -187,7 +187,7 @@ The package now supplies all of those files itself, so N1 drops the Drive connec
   - Fields: `jenis_peta`, `tipe_peta`, `skala_peta` (lists), `year`, `months` (list), `month_ver`, `year_ver`, `dasarian`, `dasarian_ver`, `wilayah`, `hgt`.
   - Forecast and analysis files: `file_prakiraan` + `type_prakiraan`, `file_analisis` + `type_analisis`, free names in the session folder.
   - Marking: **kept**, rebuilt as the N1 form.
-- **2, file check:** `os.path.exists` on the two names. **Replaced** by the shared resolver (A2).
+- **2, file check:** `os.path.exists` on the two names, but `file_prakiraan` only when Prakiraan is listed and `file_analisis` only when Analisis is listed (no check for Verifikasi, Probabilistik or Bias, which also read files). **Replaced** by the shared resolver (A2).
 - **5, installs and imports:**
   - Installs `pyinterpolate`, `scikit-learn`, `fuzzywuzzy`, `netCDF4`, `cartopy`, `dask` and others, and imports about 50 names. The package declares its own dependencies.
   - Also imports `docx`, which no cell uses. **Replaced** by one `pip install` cell.
@@ -197,14 +197,15 @@ The package now supplies all of those files itself, so N1 drops the Drive connec
 - **14, basemap:** Drive-cached `load_idkab`, `flexible_match`, `load_basemap`, `get_basemap`. **Replaced** by `static.py`.
 - **16, loaders:** `load_prakiraan` and `load_analisis` read `.csv`, `.xls` or `.xlsx` and round LON/LAT. **Replaced** by `utils.py` loaders and the resolver.
 - **18, helpers:** `categorize_ch`, `categorize_index`, `calculate_metrics`, `count_points`, dasarian/month names, `date_checker` (never called). **Replaced** by `utils.py`.
-- **21, 23, 25, 27, 29, 33, 35 (processors, template, overlay):** `get_pch`, `get_psh`, `get_ach`, `get_ash`, `get_pch_prob`, `get_verif_quan`, `get_verif_qual`, `get_normal`, `bias_map`, `image_template`, `overlay_image`. **Replaced** by `processors.py` and `template.py`. Notebook-only quirks go away with them: `get_verif_qual` is never called, and Bias shows depth from a separate `rasterio` read.
+- **21, 23, 25, 27, 29, 33, 35 (processors, template, overlay):** `get_pch`, `get_psh`, `get_ach`, `get_ash`, `get_pch_prob`, `get_verif_quan`, `get_verif_qual`, `get_normal`, `bias_map`, `image_template`, `overlay_image`. **Replaced** by `processors.py` and `template.py`. Notebook-only quirks go away with them: `get_verif_qual` is never called, and Bias shows depth from a separate `rasterio` read. Bias (`bias_map`, cell 29) is `VAL - CH` only and adds no colour bar, and `execute(info)` never passes it to `overlay_image` or displays it, so the notebook's Bias map shows nothing.
 - **31, `create_map`:** its own copy, with IDW (`idw_numpy`, `cKDTree`, nearest-point fallback) and its own depth layer. **Replaced** by `map_creation.create_map` (PCHIP, one shared depth layer).
 - **37, `execute(info)`:** dispatch on `peta`. **Replaced** by `Main.execute`.
 - **39, loop:** runs every `jenis_peta` x `tipe_peta` x `skala_peta` x `months`.
   - Skips Sifat Hujan for Probabilistik, Normal and Verifikasi, and Normal x Dasarian.
-  - When `month == 1` it overrides to `year_ver = year - 1`, `month_ver = 12`.
+  - When `month == 1` it overrides to `year_ver = year - 1`, `month_ver = 12`. This overwrites the global `year_ver` / `month_ver`, so it leaks into every later item of the same run; N1 must scope it per item.
+  - Bias is not skipped for Sifat Hujan, so it runs twice when both `tipe` are listed.
   - **Kept** as the N1 run loop (the loop and the skip rules; the January rule needs a decision, see below).
-- **Outputs:** the notebook writes nothing to disk and nothing to Drive. `overlay_image` builds `file_name` (`peta_<timestamp>_...png`) but only calls `plt.show()`; the image stays in memory. N1's download step is **new** (the package saves the PNG).
+- **Outputs:** the notebook writes nothing to disk and nothing to Drive. `overlay_image` builds `file_name` (`peta_<timestamp>_...png`) but only calls `plt.show()`; the image stays in memory. N1's download step is **new**: the PNG saving will come from A1's `create_map` (the package's `execute()` only returns an in-memory image today), not from the package as it stands.
 - **Not in the notebook, so nothing to drop:** Word, CSV export, Gemini captions, SPI, HTH, `verif_mode`, the station name line, execution log.
 
 **Package lacks:**

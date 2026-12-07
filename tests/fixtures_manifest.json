@@ -30,12 +30,12 @@
    "size": 1012
   },
   "REAL-PCH-D": {
-   "path": "C:\\Users\\thurs\\Downloads\\pch_det.2025.04.das.3_ver_2025.04.21.csv",
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\pch_det.2025.04.das.3_ver_2025.04.21.csv",
    "sha256": "4d48405b3878788ef6aa991c5125b2003ea9dd0d6998348f89792cea0cd21051",
    "size": 3424235
   },
   "REAL-ACH-D": {
-   "path": "C:\\Users\\thurs\\Downloads\\BlendGSMAP_POS.202503dec02.xls",
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\BlendGSMAP_POS.202503dec02.xls",
    "sha256": "872ca4321c10451fdf6a6055b7e658b554285b9d59f3ce45524a544b708c727b",
    "size": 7045632
   },
@@ -78,6 +78,11 @@
    "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\border_raw\\pch_ensMean.2026.01_ver_2025.12.01.csv",
    "sha256": "f2fdc7dde93294303867c247ec24366ef0900f1c1bf415a43e575a899857601a",
    "size": 2779050
+  },
+  "SYN-HTH-BORDER": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\hth_border\\HTH.csv",
+   "sha256": "6060503246335d014d4ba05f1a769ec76d6ebe44a6a29394f136126dd2aac603",
+   "size": 1794
   },
   "STATIC-NORMAL": {
    "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx",
@@ -187,8 +192,18 @@
   "xlrd": "2.0.2",
   "openpyxl": "3.1.5",
   "thefuzz": "0.22.1",
+  "rioxarray": "0.23.0",
+  "xarray": "2026.9.0",
+  "docxtpl": "0.20.2",
+  "python-docx": "1.2.0",
   "GEOS": "3.14.1",
   "GDAL": "3.13.3"
  },
- "generated_assets": {}
+ "generated_assets": {
+  "GEN-HGT-V2": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\assets\\hgt_v2.tif",
+   "sha256": "90509011cd7807479c67ff8b1391552100e4db6c1488db0e4ab73a889a26fc7b",
+   "size": 4499568
+  }
+ }
 }
