@@ -204,6 +204,16 @@
    "path": "D:\\Create-Map-IDW\\_localrun\\assets\\hgt_v2.tif",
    "sha256": "90509011cd7807479c67ff8b1391552100e4db6c1488db0e4ab73a889a26fc7b",
    "size": 4499568
+  },
+  "GEN-IDKAB-V2-INDEX": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\assets\\idkab_v2\\idkab_v2_index.json",
+   "sha256": "921605942a4b14f6e96dbc7b62be03e62eb5fc3e3a4d5b1074e8e69f6962108f",
+   "size": 213614
+  },
+  "GEN-IDKAB-V2-GREY": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\assets\\idkab_v2\\idkab_v2_grey.feather",
+   "sha256": "2405f3eb0eb51799dcba573fb607dfd690e72dc94d84c0bc1a6066a25e9e780d",
+   "size": 8067002
   }
  }
 }

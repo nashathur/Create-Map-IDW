@@ -38,11 +38,13 @@ Boundary dataset and depth raster (hashes in the manifest under `boundary_datase
 
 ## Generated assets
 
-Files built by a project tool, not inputs. `tools/fixtures_manifest.py` hashes each into `generated_assets` of the manifest (path, sha256, size); an asset not built yet is recorded as missing with a WARN line. The C2a boundary files will be added here.
+Files built by a project tool, not inputs. `tools/fixtures_manifest.py` hashes each into `generated_assets` of the manifest (path, sha256, size); an asset not built yet is recorded as missing with a WARN line. The 530 C2a district files are not listed one by one: the index carries each file's size and SHA-256.
 
 | id | file | path | how built |
 |---|---|---|---|
 | GEN-HGT-V2 | hgt_v2.tif | `D:\Create-Map-IDW\_localrun\assets\hgt_v2.tif` | `python tools/build_hgt.py --out <path>` (display-only compact depth raster; its `.json` manifest sits beside it) |
+| GEN-IDKAB-V2-INDEX | idkab_v2_index.json | `D:\Create-Map-IDW\_localrun\assets\idkab_v2\idkab_v2_index.json` | `python tools/build_idkab.py --out <folder>` (index of the 530 full-detail district files: rows, keys, bboxes, per-file SHA-256) |
+| GEN-IDKAB-V2-GREY | idkab_v2_grey.feather | `D:\Create-Map-IDW\_localrun\assets\idkab_v2\idkab_v2_grey.feather` | same run (all districts, `coverage_simplify` 0.001 deg, drawn only) |
 
 Map types and the fixtures they run on:
 
