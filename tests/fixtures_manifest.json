@@ -1,0 +1,194 @@
+{
+ "baseline": {
+  "ref": "origin/main",
+  "sha": "0229bc7a0d7440230f1bbe6efabbccaa255fafec"
+ },
+ "fixtures": {
+  "REAL-PCH-M": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\pch_ensMean.2026.01_ver_2025.12.01.csv",
+   "sha256": "db5536878b27952184db986f5fca7c1e426c2036dd0f23574ffb45f613f7c725",
+   "size": 2777320
+  },
+  "REAL-PROB-M": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\pch_prob.2026.02_ver_2026.01.01.csv",
+   "sha256": "33621dde85ff6172b9b1709ed76c688c51ca07f62142801a89a4c1e832f381a4",
+   "size": 4711047
+  },
+  "REAL-ACH-M": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\BlendGSMAP_POS.202601.xls",
+   "sha256": "29ec9defadb365167edfddc5cb4d049e8b906de8c78eefe3559fc2b5374efe57",
+   "size": 7045632
+  },
+  "REAL-SPI-M": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\SPI1_Indo.2026.04.csv",
+   "sha256": "1ae7b9ecb6fe0f8d6fc964cb775f4334f7092e21fdd987112cd355924b3b090c",
+   "size": 1639365
+  },
+  "REAL-HTH": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\test_data\\HTH.csv",
+   "sha256": "6495e3cdbb76b00c977dd0fbf1aba2c36626fafacb03ca14824f379a5dbc2c5a",
+   "size": 1012
+  },
+  "REAL-PCH-D": {
+   "path": "C:\\Users\\thurs\\Downloads\\pch_det.2025.04.das.3_ver_2025.04.21.csv",
+   "sha256": "4d48405b3878788ef6aa991c5125b2003ea9dd0d6998348f89792cea0cd21051",
+   "size": 3424235
+  },
+  "REAL-ACH-D": {
+   "path": "C:\\Users\\thurs\\Downloads\\BlendGSMAP_POS.202503dec02.xls",
+   "sha256": "872ca4321c10451fdf6a6055b7e658b554285b9d59f3ce45524a544b708c727b",
+   "size": 7045632
+  },
+  "DER-PSH-D": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\psh\\psh_det.2025.04.das.3_ver_2025.04.21.csv",
+   "sha256": "4d48405b3878788ef6aa991c5125b2003ea9dd0d6998348f89792cea0cd21051",
+   "size": 3424235
+  },
+  "DER-FREE-PCH": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\free\\cfsicjan.csv",
+   "sha256": "db5536878b27952184db986f5fca7c1e426c2036dd0f23574ffb45f613f7c725",
+   "size": 2777320
+  },
+  "DER-FREE-ANL": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\free\\analisis2601.xls",
+   "sha256": "29ec9defadb365167edfddc5cb4d049e8b906de8c78eefe3559fc2b5374efe57",
+   "size": 7045632
+  },
+  "SYN-DUP": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\dup\\pch_ensMean.2026.01_ver_2025.12.01.csv",
+   "sha256": "770edbdbdaee68858e504985430294641b5e0a68a5277ac9245f2c8508700cc1",
+   "size": 2778690
+  },
+  "SYN-DUPCONF": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\dup_conflict\\pch_ensMean.2026.01_ver_2025.12.01.csv",
+   "sha256": "024389014f7b57db6366a5f55c42a1aa615b2f30d5fcf5d4f5dac47c62381b15",
+   "size": 2777594
+  },
+  "SYN-MISS-VAL": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\missing\\pch_ensMean.2026.01_ver_2025.12.01.csv",
+   "sha256": "a129f4725ca19ffb88c402ced2678f8be95c3fbb5da4514d6631d168aa785e36",
+   "size": 2776887
+  },
+  "SYN-MISS-CH": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\missing\\BlendGSMAP_POS.202601.csv",
+   "sha256": "2a61e4a93e65ec068f4b75109fdb6ab79c9430d0b111b6ffea1edbb2b18b1c23",
+   "size": 4096846
+  },
+  "SYN-BORDER": {
+   "path": "D:\\Create-Map-IDW\\_localrun\\fixtures\\border_raw\\pch_ensMean.2026.01_ver_2025.12.01.csv",
+   "sha256": "f2fdc7dde93294303867c247ec24366ef0900f1c1bf415a43e575a899857601a",
+   "size": 2779050
+  },
+  "STATIC-NORMAL": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx",
+   "sha256": "51581f7181c4e444fff3c3c0eb6187f7922878bd9258fc82c15b247ef409e022",
+   "size": 630854
+  }
+ },
+ "boundary_dataset": {
+  "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\idkab.feather",
+  "sha256": "a8aa42825147d1547a32cc32cacba0090978638b669e64a058ce38e6ae729412",
+  "size": 198528346
+ },
+ "hgt1": {
+  "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\hgt1.tif",
+  "sha256": "867eeb801cca27852179a1bf825103ef155a9b78d24131d60eb3721d7659257e",
+  "size": 136743261
+ },
+ "static_files": {
+  "ARIAL.TTF": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\ARIAL.TTF",
+   "sha256": "c9b76220a5be42ead4733611e417cd65c5fd8aeaa33eb56576ac378a37d130a1",
+   "size": 1036584
+  },
+  "ARIALBD.TTF": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\ARIALBD.TTF",
+   "sha256": "766f06ac8761f82f25d032a220e89438f6064591af9915061f20b949efdedf69",
+   "size": 980756
+  },
+  "ArialMdm.ttf": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\ArialMdm.ttf",
+   "sha256": "d3ccbc42380583c302b0e4fa84dcd862969d406d0ac6fce5a0ec164f780ae1e7",
+   "size": 22208
+  },
+  "DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx",
+   "sha256": "51581f7181c4e444fff3c3c0eb6187f7922878bd9258fc82c15b247ef409e022",
+   "size": 630854
+  },
+  "hgt1.tif": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\hgt1.tif",
+   "sha256": "867eeb801cca27852179a1bf825103ef155a9b78d24131d60eb3721d7659257e",
+   "size": 136743261
+  },
+  "ID_GRID.csv": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\ID_GRID.csv",
+   "sha256": "0695291ee76a5db90672dc624f62e2bb31e4326627888a5a5fd94ffd3f3b1828",
+   "size": 1317329
+  },
+  "idkab.feather": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\idkab.feather",
+   "sha256": "a8aa42825147d1547a32cc32cacba0090978638b669e64a058ce38e6ae729412",
+   "size": 198528346
+  },
+  "template_ch_bulanan.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_ch_bulanan.png",
+   "sha256": "90c9026d44822df7bf98cdca1e90053be21c03ec9bc840e5b73106e6354116af",
+   "size": 127997
+  },
+  "template_ch_das.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_ch_das.png",
+   "sha256": "88e2ea7f84cd5a5d3d587d3ff8d3963d13d4f21220eca7249245e05859e81902",
+   "size": 127263
+  },
+  "template_doc.docx": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_doc.docx",
+   "sha256": "908b21a091a173cf5677ef7370f6c8df87234e0796f10e40694860a0559b4880",
+   "size": 1860418
+  },
+  "template_hth.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_hth.png",
+   "sha256": "e15c02e3d30d9620d0422eaf4bf94f642082de806b175719f3da37901a55f7c1",
+   "size": 670688
+  },
+  "template_probabilistik.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_probabilistik.png",
+   "sha256": "1fd6388b174656e90cb6662e565da0209f6767f2937055486291261cdd666fd0",
+   "size": 300020
+  },
+  "template_sh.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_sh.png",
+   "sha256": "b9e9004fa25b337f5c3972b9a37f03f2d8bbb1d595c1962adb4122e80b32cd04",
+   "size": 127892
+  },
+  "template_spi.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_spi.png",
+   "sha256": "a6d127f4c7b7803fe9f6406ad109c88882426566f8f2c5e04c920cdda0a885b6",
+   "size": 260955
+  },
+  "template_verifikasi.png": {
+   "path": "C:\\Users\\thurs\\.create_map_idw\\static_data\\template_verifikasi.png",
+   "sha256": "e66893abf953351fb77063f6788fef5964beb2dbd3f9679e0d476fe1bdaa529b",
+   "size": 110746
+  }
+ },
+ "tool_versions": {
+  "python": "3.13.15",
+  "numpy": "2.5.3",
+  "pandas": "3.0.6",
+  "geopandas": "1.2.0",
+  "shapely": "2.2.0",
+  "pyproj": "3.8.0",
+  "scipy": "1.18.1",
+  "matplotlib": "3.11.2",
+  "rasterio": "1.5.2",
+  "Pillow": "12.3.0",
+  "pyarrow": "25.0.0",
+  "xlrd": "2.0.2",
+  "openpyxl": "3.1.5",
+  "thefuzz": "0.22.1",
+  "GEOS": "3.14.1",
+  "GDAL": "3.13.3"
+ },
+ "generated_assets": {}
+}
