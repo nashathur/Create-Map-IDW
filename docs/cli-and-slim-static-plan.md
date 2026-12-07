@@ -182,6 +182,37 @@ Each item is marked as kept (it calls the package), replaced (the package does i
 
 The package now supplies all of those files itself, so N1 drops the Drive connection and the Google sign-in (user, 2026-12-07: nobody updates files in that Drive folder any more).
 
+**Inventory (2026-12-07):** 40 cells (19 code, 21 headings). Cell numbers count from 0.
+- **1, form (plain variables, no `#@param`):**
+  - Fields: `jenis_peta`, `tipe_peta`, `skala_peta` (lists), `year`, `months` (list), `month_ver`, `year_ver`, `dasarian`, `dasarian_ver`, `wilayah`, `hgt`.
+  - Forecast and analysis files: `file_prakiraan` + `type_prakiraan`, `file_analisis` + `type_analisis`, free names in the session folder.
+  - Marking: **kept**, rebuilt as the N1 form.
+- **2, file check:** `os.path.exists` on the two names. **Replaced** by the shared resolver (A2).
+- **5, installs and imports:**
+  - Installs `pyinterpolate`, `scikit-learn`, `fuzzywuzzy`, `netCDF4`, `cartopy`, `dask` and others, and imports about 50 names. The package declares its own dependencies.
+  - Also imports `docx`, which no cell uses. **Replaced** by one `pip install` cell.
+- **7, Drive sign-in and folder IDs (`input_id`, `output_id`):** **dropped** (Drive finding above).
+- **10, Drive helpers (`get_subfolder_id`, `get_file_id`, `process_file`, `list_folders`) and `build_df`:** **dropped**; `build_df` was used only to read the normals file, which the package loads.
+- **12, Arial:** `wget` from `font.download`, unzip, move into `fonts/` (`font_path`). **Replaced** by `static.font_path` (fonts come from the release now; D2b after that).
+- **14, basemap:** Drive-cached `load_idkab`, `flexible_match`, `load_basemap`, `get_basemap`. **Replaced** by `static.py`.
+- **16, loaders:** `load_prakiraan` and `load_analisis` read `.csv`, `.xls` or `.xlsx` and round LON/LAT. **Replaced** by `utils.py` loaders and the resolver.
+- **18, helpers:** `categorize_ch`, `categorize_index`, `calculate_metrics`, `count_points`, dasarian/month names, `date_checker` (never called). **Replaced** by `utils.py`.
+- **21, 23, 25, 27, 29, 33, 35 (processors, template, overlay):** `get_pch`, `get_psh`, `get_ach`, `get_ash`, `get_pch_prob`, `get_verif_quan`, `get_verif_qual`, `get_normal`, `bias_map`, `image_template`, `overlay_image`. **Replaced** by `processors.py` and `template.py`. Notebook-only quirks go away with them: `get_verif_qual` is never called, and Bias shows depth from a separate `rasterio` read.
+- **31, `create_map`:** its own copy, with IDW (`idw_numpy`, `cKDTree`, nearest-point fallback) and its own depth layer. **Replaced** by `map_creation.create_map` (PCHIP, one shared depth layer).
+- **37, `execute(info)`:** dispatch on `peta`. **Replaced** by `Main.execute`.
+- **39, loop:** runs every `jenis_peta` x `tipe_peta` x `skala_peta` x `months`.
+  - Skips Sifat Hujan for Probabilistik, Normal and Verifikasi, and Normal x Dasarian.
+  - When `month == 1` it overrides to `year_ver = year - 1`, `month_ver = 12`.
+  - **Kept** as the N1 run loop (the loop and the skip rules; the January rule needs a decision, see below).
+- **Outputs:** the notebook writes nothing to disk and nothing to Drive. `overlay_image` builds `file_name` (`peta_<timestamp>_...png`) but only calls `plt.show()`; the image stays in memory. N1's download step is **new** (the package saves the PNG).
+- **Not in the notebook, so nothing to drop:** Word, CSV export, Gemini captions, SPI, HTH, `verif_mode`, the station name line, execution log.
+
+**Package lacks:**
+- A multi-map loop over map types, scales and months. The CLI (A2) covers it; the notebook keeps its own loop until then, or calls `create_map` per item.
+- The January rule: `year_ver = year - 1`, `month_ver = 12` when `month == 1`. In the package the version period is always set by the caller. The package doesn't derive it, so the notebook would pass it per item, or the rule becomes a documented default. This changes which period gets verified, so it needs the user's call.
+- Qualitative verification is reachable only through `cfg.verif_mode`; the notebook's `get_verif_qual` was dead code, so nothing is lost.
+- Everything else in the notebook has an equivalent in `Main/`.
+
 N1. **Rebuild the notebook** on the inventory:
 - **Install:** one cell, `pip install git+...@v1.2` (the release tag from this plan). The tag is created on the reviewed branch head *before* the merge (see the release section), so the pinned reference always exists.
 - **Form:** one cell of `#@param` fields mirroring the CLI options, with the region required (an empty field stops with the same ERROR line).
