@@ -35,7 +35,7 @@ def _render(monkeypatch, as_image):
     rng = np.random.default_rng(11)
     df = pd.DataFrame({'LON': lon.ravel(), 'LAT': lat.ravel(), 'VAL': rng.uniform(0, 700, lat.size)})
     levels = [0, 100, 300, 500, 1000]
-    pd_ = M.create_map(df, 'VAL', 'PCH', ['#a00', '#0a0', '#00a', '#000'], levels,
+    pd_ = M.draw_map(df, 'VAL', 'PCH', ['#a00', '#0a0', '#00a', '#000'], levels,
                        (2026, 1, 1, 2025, 12, 1, 'Uji'), dpi=50)
     plt.close('all')
     return np.asarray(pd_['image']), pd_['province_data'], pd_['kabupaten_data']

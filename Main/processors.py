@@ -17,7 +17,7 @@ from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
-from .map_creation import create_map, create_scatter_map, show_hgt
+from .map_creation import draw_map, draw_scatter_map, show_hgt
 from .status import update as status_update
 
 
@@ -103,7 +103,7 @@ def get_pch():
             )
         jenis = 'PCH'
         status_update(f"Creating {jenis} Map")
-        plot_data = create_map(df_pch, value, jenis, color, levels, info)
+        plot_data = draw_map(df_pch, value, jenis, color, levels, info)
         return plot_data
     else:
         value = pick_column(df_pch, cfg.kolom, 'CH', 'VAL')
@@ -116,7 +116,7 @@ def get_pch():
         jenis = 'PCHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_pch, value, jenis, color, levels, info)
+    plot_data = draw_map(df_pch, value, jenis, color, levels, info)
     del df_pch
     return plot_data
 
@@ -147,7 +147,7 @@ def get_psh():
         jenis = 'PSHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_psh, value, jenis, color, levels, info)
+    plot_data = draw_map(df_psh, value, jenis, color, levels, info)
     del df_psh
     return plot_data
 
@@ -181,7 +181,7 @@ def get_ach():
         jenis = 'ACHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_ach, value, jenis, color, levels, info)
+    plot_data = draw_map(df_ach, value, jenis, color, levels, info)
     del df_ach
     return plot_data
 
@@ -207,7 +207,7 @@ def get_ash():
         jenis = 'ASHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_ash, value, jenis, color, levels, info)
+    plot_data = draw_map(df_ash, value, jenis, color, levels, info)
     del df_ash
     return plot_data
 
@@ -248,7 +248,7 @@ def get_spi():
 
     jenis = 'SPI'
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_spi, value, jenis, color, levels, info)
+    plot_data = draw_map(df_spi, value, jenis, color, levels, info)
     del df_spi
     return plot_data
 
@@ -280,22 +280,22 @@ def get_pch_prob():
         jenis = 'PCH_Prob_das'
 
     status_update("Processing PCH Prob b50")
-    result_b50 = create_map(df_prob, 'b50', jenis, color, levels, info)
+    result_b50 = draw_map(df_prob, 'b50', jenis, color, levels, info)
 
     status_update("Processing PCH Prob b100")
-    result_b100 = create_map(df_prob, 'b100', jenis, color, levels, info)
+    result_b100 = draw_map(df_prob, 'b100', jenis, color, levels, info)
 
     status_update("Processing PCH Prob b150")
-    result_b150 = create_map(df_prob, 'b150', jenis, color, levels, info)
+    result_b150 = draw_map(df_prob, 'b150', jenis, color, levels, info)
 
     status_update("Processing PCH Prob a50")
-    result_a50 = create_map(df_prob, 'a50', jenis, color, levels, info)
+    result_a50 = draw_map(df_prob, 'a50', jenis, color, levels, info)
 
     status_update("Processing PCH Prob a100")
-    result_a100 = create_map(df_prob, 'a100', jenis, color, levels, info)
+    result_a100 = draw_map(df_prob, 'a100', jenis, color, levels, info)
 
     status_update("Processing PCH Prob a150")
-    result_a150 = create_map(df_prob, 'a150', jenis, color, levels, info)
+    result_a150 = draw_map(df_prob, 'a150', jenis, color, levels, info)
 
     status_update("Processing PCH Prob done")
     plot_data = {
@@ -354,7 +354,7 @@ def get_hth():
     )
 
     status_update("Creating HTH Map")
-    plot_data = create_scatter_map(df_hth, 'INDEKS_HTH', 'HTH', hth_colors, info)
+    plot_data = draw_scatter_map(df_hth, 'INDEKS_HTH', 'HTH', hth_colors, info)
     return plot_data
 
 
@@ -437,8 +437,8 @@ def get_verif():
         status_update("Saving verification plot")
 
     status_update("Creating verification map")
-    # add_metrics runs inside create_map, just before its one save (at 100 dpi).
-    plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
+    # add_metrics runs inside draw_map, just before its one save (at 100 dpi).
+    plot_data = draw_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
 
     del df_prakiraan, df_analisis, merged_df, gdf_merged, clipped_merged_df
 
@@ -474,7 +474,7 @@ def get_normal():
     value = cfg.month
     jenis = 'NORMAL'
     status_update("Creating normal map")
-    plot_data = create_map(df_normal, value, jenis, color, levels, info)
+    plot_data = draw_map(df_normal, value, jenis, color, levels, info)
     return plot_data
 
 
@@ -517,7 +517,7 @@ def bias_map():
     value = 'bias'
     jenis = 'BIAS'
     def add_hgt(fig, ax):
-        # The bias map always shows the ocean depth layer. create_map draws it
+        # The bias map always shows the ocean depth layer. draw_map draws it
         # when cfg.hgt is on (a second opaque copy would change no pixel);
         # otherwise it is added here.
         if not cfg.hgt:
@@ -527,8 +527,8 @@ def bias_map():
         status_update("Saving bias map")
 
     status_update("Creating bias map")
-    # add_hgt runs inside create_map, just before its one save.
-    plot_data = create_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
+    # add_hgt runs inside draw_map, just before its one save.
+    plot_data = draw_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
     fig = plot_data['fig']
     plt.close(fig)
     return plot_data

@@ -133,7 +133,7 @@ execute(peta, tipe, skala, month)
     └── [Optional] arrange_word(map_data)
 ```
 
-Each processor function calls `create_map()` or `create_scatter_map()` and returns a `plot_data` dict containing: `fig`, `ax`, `image`, `file_name`, `peta`, `tipe`, `skala`, `jenis`, `year`, `month`, `dasarian`, `month_ver`, `year_ver`, `dasarian_ver`, `nama_wilayah`, `province_data`, `kabupaten_data`, `value`.
+Each processor function calls `draw_map()` or `draw_scatter_map()` and returns a `plot_data` dict containing: `fig`, `ax`, `image`, `file_name`, `peta`, `tipe`, `skala`, `jenis`, `year`, `month`, `dasarian`, `month_ver`, `year_ver`, `dasarian_ver`, `nama_wilayah`, `province_data`, `kabupaten_data`, `value`.
 
 ---
 

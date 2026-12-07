@@ -1,7 +1,7 @@
 # map_creation.py
 """
 Core map creation: raster interpolation and scatter plot visualization.
-Shared plotting helpers + two public entry points: create_map, create_scatter_map.
+Shared plotting helpers + two public entry points: draw_map, draw_scatter_map.
 """
 
 import io
@@ -472,7 +472,7 @@ def clear_spatial_cache():
 # PUBLIC: RASTER MAP (interpolated)
 # =============================================================================
 
-def create_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
+def draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     """
     Create an interpolated raster map from gridded point data (e.g. ECMWF 0.05 deg).
 
@@ -653,7 +653,7 @@ def _build_hth_rows(joined):
 # PUBLIC: SCATTER MAP (categorical points)
 # =============================================================================
 
-def create_scatter_map(df, value, jenis, colors, info):
+def draw_scatter_map(df, value, jenis, colors, info):
     if value not in df.columns:
         raise ValueError(
             f"Kolom '{value}' tidak ditemukan pada DataFrame. "
@@ -766,3 +766,22 @@ def _export_csv(plot_data):
 
 
 
+
+
+# =============================================================================
+# DEPRECATED NAMES (kept so old imports keep working)
+# =============================================================================
+
+import warnings
+
+
+def create_map(*args, **kwargs):
+    """Deprecated: use draw_map."""
+    warnings.warn("create_map is deprecated; use draw_map", DeprecationWarning, stacklevel=2)
+    return draw_map(*args, **kwargs)
+
+
+def create_scatter_map(*args, **kwargs):
+    """Deprecated: use draw_scatter_map."""
+    warnings.warn("create_scatter_map is deprecated; use draw_scatter_map", DeprecationWarning, stacklevel=2)
+    return draw_scatter_map(*args, **kwargs)
