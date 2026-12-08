@@ -42,4 +42,4 @@ where = ["."]
 include = ["Main*"]
 
 [tool.setuptools.package-data]
-Main = ["assets/*.png", "assets/*.docx", "assets/*.xlsx"]
+Main = ["assets/*.png", "assets/*.docx", "assets/*.xlsx", "assets/*.json"]

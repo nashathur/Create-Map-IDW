@@ -293,7 +293,8 @@ def _build_periode(map_data, with_dates=False):
 # =============================================================================
 
 def _per_province(map_data):
-    return str(map_data.get('nama_wilayah', '')).startswith('Provinsi')
+    title = str(map_data.get('nama_wilayah', ''))
+    return title.startswith('Provinsi') and 'Kabupaten' not in title
 
 
 def _sum_counts(count_dicts):

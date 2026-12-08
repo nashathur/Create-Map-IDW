@@ -24,6 +24,7 @@ import hashlib
 import json
 import io
 import os
+import warnings
 from pathlib import Path
 import shutil
 import subprocess
@@ -142,6 +143,9 @@ def _worker(code_dir, spec_path, capture_dir, new_via="execute"):
     sys.path.insert(0, str(code_dir))
     os.environ["MPLBACKEND"] = "Agg"
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    data_base = os.environ.get("DIFFCHECK_DATA_BASE")
+    if data_base:
+        os.environ["CREATE_MAP_IDW_DATA_BASE"] = data_base
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     for module_name in [name for name in sys.modules if name == "Main" or name.startswith("Main.")]:
         del sys.modules[module_name]
@@ -274,6 +278,18 @@ def _worker(code_dir, spec_path, capture_dir, new_via="execute"):
     for name in ("jenis_peta", "skala_peta", "wilayah", "year", "month", "dasarian", "year_ver", "month_ver", "dasarian_ver", "hgt", "png_only", "export_csv", "create_word", "verif_mode", "nama_stasiun", "file_prakiraan", "file_analisis", "file_hth", "kolom", "kolom_pembanding"):
         if name in spec:
             setattr(cfg, name, spec[name])
+    has_region_api = hasattr(static, "resolve_region")
+    if "wilayah" in spec:
+        cfg.wilayah, cfg.provinsi, cfg.kabupaten = spec["wilayah"], None, None
+    elif "provinsi" in spec or "kabupaten" in spec:
+        provinsi, kabupaten = spec.get("provinsi", []), spec.get("kabupaten", [])
+        provinsi = provinsi.split(",") if isinstance(provinsi, str) else list(provinsi or [])
+        kabupaten = kabupaten.split(",") if isinstance(kabupaten, str) else list(kabupaten or [])
+        if has_region_api:
+            cfg.wilayah, cfg.provinsi, cfg.kabupaten = None, provinsi, kabupaten
+        else:
+            cfg.wilayah = ", ".join(str(x).strip() for x in provinsi + kabupaten if str(x).strip())
+    warnings.filterwarnings("ignore", message="cfg.wilayah is deprecated", category=FutureWarning)
     cfg.tipe_peta = [spec["tipe"]]
     cfg.ask_upload = False
     cfg.stress_test = False
@@ -333,7 +349,9 @@ def _worker(code_dir, spec_path, capture_dir, new_via="execute"):
                         result["image"].save(capture_dir / "final-00.png", format="PNG")
                 return result
             run_module.execute = capture_run_execute
-            _, delivered, _ = Main.create_map(entry, paths, provinsi=spec["wilayah"], kabupaten=[],
+            if "wilayah" in spec and "provinsi" not in spec and "kabupaten" not in spec:
+                raise ValueError("--new-via create_map requires spec provinsi and/or kabupaten; it has no legacy wilayah path")
+            _, delivered, _ = Main.create_map(entry, paths, provinsi=spec.get("provinsi", []), kabupaten=spec.get("kabupaten", []),
                                               out_dir=str(capture_dir / "run"))
             result = None
             captures["delivered_problems"] = _check_delivered(delivered, capture_dir, captures)
@@ -469,6 +487,22 @@ def _dimension_values(value):
     return found
 
 
+def _accepted_basemap_z_drop(old, new):
+    """Only accept complete 3D-to-2D basemap captures with every other field exact."""
+    if not isinstance(old, list) or not isinstance(new, list) or not old or len(old) != len(new):
+        return False
+    for before, after in zip(old, new):
+        dims_before = before.get("coordinate_dimensions", [])
+        dims_after = after.get("coordinate_dimensions", [])
+        if (not dims_before or not dims_after
+                or any(dim != 3 for dim in dims_before)
+                or any(dim != 2 for dim in dims_after)):
+            return False
+        if len(dims_before) != len(dims_after) or _without_dimensions(before) != _without_dimensions(after):
+            return False
+    return True
+
+
 def _first_csv_row(a_hex, b_hex):
     a, b = bytes.fromhex(a_hex).decode("utf-8-sig").splitlines(), bytes.fromhex(b_hex).decode("utf-8-sig").splitlines()
     for i, (x, y) in enumerate(zip(a, b), 1):
@@ -517,6 +551,7 @@ def _short(value, limit=160):
 def _compare(left, right, spec_name, spec, allow_pixels, report_dir, new_via="execute"):
     a, b = json.loads((left / "captures.json").read_text(encoding="utf-8")), json.loads((right / "captures.json").read_text(encoding="utf-8"))
     failed = False
+    accepted_differences = []
     lines = [f"SPEC {spec_name}"]
     probabilistic = spec["jenis_peta"] == "Probabilistik"
     expected_runs = 6 if probabilistic else 1
@@ -565,8 +600,14 @@ def _compare(left, right, spec_name, spec, allow_pixels, report_dir, new_via="ex
         missing = left_count == 0 or right_count == 0 or left_records < expected_count or right_records < expected_count
         av_xy, bv_xy = _without_dimensions(av), _without_dimensions(bv)
         equal = av_xy == bv_xy
-        dimensions_a, dimensions_b = sorted(set(_dimension_values(av))), sorted(set(_dimension_values(bv)))
-        if dimensions_a != dimensions_b:
+        dimension_values_a, dimension_values_b = _dimension_values(av), _dimension_values(bv)
+        dimensions_a, dimensions_b = sorted(set(dimension_values_a)), sorted(set(dimension_values_b))
+        dimension_change = dimension_values_a != dimension_values_b
+        z_dropped = key == "basemaps" and _accepted_basemap_z_drop(av, bv)
+        if z_dropped:
+            lines.append("  basemaps: z dropped (3D -> 2D), XY exact (accepted, plan C2.1)")
+            accepted_differences.append("basemaps coordinate_dimensions: 3D -> 2D; XY and all other fields exact")
+        elif dimension_change:
             lines.append(f"  {key}: WARN coordinate dimensions {dimensions_a} != {dimensions_b} (XY compared in 2D)")
         if missing:
             lines.append(f"  {key}: MISSING (old {left_count}/{expected_count}; new {right_count}/{expected_count})")
@@ -580,7 +621,7 @@ def _compare(left, right, spec_name, spec, allow_pixels, report_dir, new_via="ex
             detail = "" if equal else f" ({_first_difference(av_xy, bv_xy)})"
             count = left_count if left_count == right_count else f"old {left_count}; new {right_count}"
             lines.append(f"  {key}: {'OK' if equal else 'DIFF'} ({count} rows/items){detail}")
-        failed |= not equal
+        failed |= (not equal or dimension_change) and not z_dropped
     left_images, right_images = sorted(left.glob("*.png")), sorted(right.glob("*.png"))
     for label, prefix, expected in (("raw PNGs", "raw-", expected_runs), ("final PNGs", "final-", 1)):
         files = [p for p in left_images if p.name.startswith(prefix)]
@@ -607,6 +648,14 @@ def _compare(left, right, spec_name, spec, allow_pixels, report_dir, new_via="ex
             lines.extend(f"  delivered files: DIFF ({p})" for p in problems); failed = True
         else:
             lines.append("  delivered files: OK (each matches its captured image or export)")
+    report_dir.mkdir(parents=True, exist_ok=True)
+    _write_json(report_dir / "report.json", {
+        "spec": spec_name,
+        "z_dropped": bool(accepted_differences),
+        "accepted_differences": accepted_differences,
+        "failed": failed,
+        "lines": lines,
+    })
     return lines, failed
 
 
@@ -635,6 +684,8 @@ def main(argv=None):
     for field in ("year", "month", "dasarian", "year-ver", "month-ver", "dasarian-ver"):
         parser.add_argument("--" + field, dest=field.replace("-", "_"), type=int)
     parser.add_argument("--wilayah")
+    parser.add_argument("--provinsi")
+    parser.add_argument("--kabupaten")
     parser.add_argument("--hgt", action="store_true")
     parser.add_argument("--png-only", action="store_true")
     parser.add_argument("--export-csv", action="store_true")
@@ -663,15 +714,17 @@ def main(argv=None):
             specs = json.loads(Path(args.spec or args.spec_list).expanduser().read_text(encoding="utf-8"))
             if args.spec:
                 specs = [specs]
-        elif args.jenis_peta and args.tipe and args.wilayah:
+        elif args.jenis_peta and args.tipe and (args.wilayah or args.provinsi or args.kabupaten):
             specs = [{k: v for k, v in vars(args).items() if k not in ("old", "new", "spec", "spec_list", "out", "allow_pixel_change") and v is not None}]
         else:
-            raise ValueError("provide --spec/--spec-list or --jenis-peta, --tipe, and --wilayah")
+            raise ValueError("provide --spec/--spec-list or --jenis-peta, --tipe, and a region")
         if not isinstance(specs, list) or not specs or any(not isinstance(s, dict) for s in specs):
             raise ValueError("spec must be a JSON object or non-empty list of objects")
-        required = ("jenis_peta", "tipe", "wilayah")
+        required = ("jenis_peta", "tipe")
         for i, spec in enumerate(specs):
             missing = [k for k in required if k not in spec]
+            if not any(k in spec for k in ("wilayah", "provinsi", "kabupaten")):
+                missing.append("provinsi or kabupaten (or legacy wilayah)")
             if missing:
                 raise ValueError(f"spec {i+1} missing {', '.join(missing)}")
             for field in ("file_prakiraan", "file_analisis", "file_hth"):
@@ -684,7 +737,7 @@ def main(argv=None):
                         raise ValueError(f"spec {i+1} {field} does not exist: {fixture}")
                     spec[field] = str(fixture)
     except Exception as exc:
-        _error("BAD_ARG", str(exc), "provide a readable JSON spec with jenis_peta, tipe, and wilayah")
+        _error("BAD_ARG", str(exc), "provide a readable JSON spec with jenis_peta, tipe, and region fields")
         return 2
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -762,6 +815,11 @@ def main(argv=None):
             reports.append(f"create_map capture channels compared: {channels}; result: {'equal' if not failed else 'differences reported above'}")
         print("\n".join(reports))
         (out / "report.txt").write_text("\n".join(reports) + "\n", encoding="utf-8")
+        _write_json(out / "report.json", {
+            "failed": failed,
+            "accepted_differences": [line.strip() for line in reports if "accepted, plan C2.1" in line],
+            "lines": reports,
+        })
         return 1 if failed else 0
     except FileNotFoundError as exc:
         _error("NOT_FOUND", str(exc), "check the path or git ref")

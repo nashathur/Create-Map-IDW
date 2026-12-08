@@ -34,6 +34,9 @@ class cfg:
     
     # Region
     wilayah = None
+    # wilayah is deprecated for one release; see static.region_request.
+    provinsi = None
+    kabupaten = None
 
     # Station name printed under the BMKG logo (always drawn in uppercase)
     nama_stasiun = 'Stasiun Klimatologi Papua Barat'
@@ -77,6 +80,12 @@ def _decode(blob, key):
 cfg.gemini_api_key = os.environ.get('GEMINI_API_KEY') or _decode("GxMgOwkjG2s+DRQcMwg8FmMsbws4GxkdYggoNjAqLGoWFj1uY2of", 0x5A)
 
 GITHUB_BASE = "https://github.com/nashathur/Create-Map-IDW/releases/download/v1.0"
+DATA_RELEASE_URL = "https://github.com/nashathur/Create-Map-IDW/releases/download/data-v2"
+
+
+def data_base():
+    """Return the data-v2 source, allowing a per-run local override."""
+    return os.environ.get("CREATE_MAP_IDW_DATA_BASE") or DATA_RELEASE_URL
 
 def _is_writable_dir(path):
     """Check whether *path* can be used as a cache directory.
@@ -127,8 +136,6 @@ def _resolve_cache_dir():
 CACHE_DIR = _resolve_cache_dir()
 
 STATIC_FILES = {
-    'idkab.feather': f"{GITHUB_BASE}/idkab.feather",
-    'hgt1.tif': f"{GITHUB_BASE}/hgt1.tif",
     'DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx': f"{GITHUB_BASE}/DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx",
     'template_ch_bulanan.png': f"{GITHUB_BASE}/template_ch_bulanan.png",
     'template_ch_das.png': f"{GITHUB_BASE}/template_ch_das.png",

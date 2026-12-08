@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 from .config import cfg, CACHE_DIR
-from .static import get_basemap, redownload, clip_points_to_region
+from .static import get_basemap, redownload, clip_points_to_region, region_request
 from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
@@ -91,7 +91,7 @@ def get_pch():
         levels = [0, 10, 20, 50, 75, 100, 150, 200, 300, 1000]
         color = ['#340900', '#8E2800', '#DC6200', '#EFA800', '#eae100', '#e0fe7c', '#8bd48b', '#369134', '#00450c']
     
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
     
     if cfg.skala == 'Bulanan':
         value = pick_column(df_pch, cfg.kolom, 'VAL', 'CH')
@@ -125,7 +125,7 @@ def get_psh():
     levels = [0, 30, 50, 85, 115, 150, 200, 500]
     df_psh = load_prakiraan()
     color = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
     
     if cfg.skala == 'Bulanan':
         value = pick_column(df_psh, cfg.kolom, 'VAL', 'SH')
@@ -173,7 +173,7 @@ def get_ach():
             f"Kolom yang tersedia: {list(df_ach.columns)}. "
             f"Untuk peta Analisis Curah Hujan, file harus memiliki kolom CH (Curah Hujan)."
         )
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
 
     if cfg.skala == 'Bulanan':
         jenis = 'ACH'
@@ -188,7 +188,7 @@ def get_ach():
 
 def get_ash():
     status_update("Processing ASH")
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
     df_ash = load_analisis()
     levels = [0, 30, 50, 85, 115, 150, 200, 500]
     color = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
@@ -244,7 +244,7 @@ def get_spi():
              '#267300',  # Basah          (1.5 .. 2)
              '#00B0F0']  # Sangat Basah   (>= 2)
 
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
 
     jenis = 'SPI'
     status_update(f"Creating {jenis} Map")
@@ -259,7 +259,7 @@ def get_spi():
 
 def get_pch_prob():
     status_update("Processing PCH Prob")
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
     df_prob = load_prakiraan()
     
     required_prob_cols = ['b50', 'b100', 'b150', 'a50', 'a100', 'a150']
@@ -350,7 +350,7 @@ def get_hth():
         cfg.year_ver,
         cfg.month_ver,
         cfg.dasarian_ver,
-        cfg.wilayah,
+        region_request(),
     )
 
     status_update("Creating HTH Map")
@@ -376,9 +376,10 @@ def get_verif():
     mode = _verif_mode()
     status_update("Processing Verifikasi")
     df_prakiraan, df_analisis, merged_df = arrange_table()
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    region = region_request()
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region
 
-    basemaps = get_basemap(cfg.wilayah)
+    basemaps = get_basemap(region)
     shp_main = basemaps['shp_main']
     shp_crs = basemaps['crs']
     status_update("Basemap loaded")
@@ -458,7 +459,7 @@ def get_verif():
 
 def get_normal():
     status_update("Processing Normal map")
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
     normal_filename = "DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx"
     status_update("Loading normal data")
     from .static import asset_file
@@ -484,7 +485,7 @@ def get_normal():
 def bias_map():
     status_update("Processing Bias map")
     df_prakiraan, df_analisis, merged_df = arrange_table()
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, region_request()
 
     # Resolve prakiraan value column (VAL or CH_forecast from merge). A chosen
     # cfg.kolom was already checked by arrange_table; the merge may suffix it.

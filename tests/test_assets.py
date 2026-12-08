@@ -25,6 +25,8 @@ ASSET_HASHES = {
     'template_spi.png': 'a6d127f4c7b7803fe9f6406ad109c88882426566f8f2c5e04c920cdda0a885b6',
     'template_doc.docx': '908b21a091a173cf5677ef7370f6c8df87234e0796f10e40694860a0559b4880',
     'DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx': '51581f7181c4e444fff3c3c0eb6187f7922878bd9258fc82c15b247ef409e022',
+    'idkab_v2_index.json': '921605942a4b14f6e96dbc7b62be03e62eb5fc3e3a4d5b1074e8e69f6962108f',
+    'region_aliases.json': '01a3388ac6a20ca4562d64b03cbfb36ffde3f00b0f50b7da5e5f75a5cdcc991c',
 }
 
 
@@ -128,6 +130,8 @@ def test_sdist_and_wheel_install_load_assets_offline(tmp_path):
                             if member.isfile() and '/Main/assets/' in member.name}
         assert set(wheel_assets) == set(ASSET_HASHES)
         assert set(sdist_assets) == set(ASSET_HASHES)
+        assert {'idkab_v2_index.json', 'region_aliases.json'} <= set(wheel_assets)
+        assert {'idkab_v2_index.json', 'region_aliases.json'} <= set(sdist_assets)
         assert {name: hashlib.sha256(data).hexdigest() for name, data in wheel_assets.items()} == ASSET_HASHES
         assert {name: hashlib.sha256(data).hexdigest() for name, data in sdist_assets.items()} == ASSET_HASHES
 

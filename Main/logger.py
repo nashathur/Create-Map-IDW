@@ -16,6 +16,14 @@ FILE_PATH = "execution_log.csv"
 BRANCH = "main"
 API_URL = f"https://api.github.com/repos/{REPO}/contents/{FILE_PATH}"
 
+def _region_text(cfg):
+    """`provinsi: A, B; kabupaten: C` for new-field runs, leaving out an empty part."""
+    from .static import _split_field
+    parts = ((label, _split_field(value)) for label, value in
+             (("provinsi", cfg.provinsi), ("kabupaten", cfg.kabupaten)))
+    return "; ".join(f"{label}: {', '.join(items)}" for label, items in parts if items)
+
+
 FIELDNAMES = [
     "timestamp",
     "jenis_peta",
@@ -68,7 +76,7 @@ def log_execution(cfg, output_filename, duration):
         "jenis_peta": cfg.peta,
         "tipe_peta": cfg.tipe,
         "skala_peta": cfg.skala,
-        "wilayah": cfg.wilayah,
+        "wilayah": cfg.wilayah or _region_text(cfg),
         "year": cfg.year,
         "month": cfg.month,
         "dasarian": cfg.dasarian,

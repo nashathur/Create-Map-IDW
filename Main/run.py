@@ -143,11 +143,11 @@ def expected_outputs(entry):
     return outputs
 
 
-def _set_cfg(entry, paths, wilayah, output_dir, options):
+def _set_cfg(entry, paths, provinsi, kabupaten, output_dir, options):
     peta, tipe = MAPS_ALL[entry['code']]
     cfg.ask_upload = False
     cfg.output_dir = output_dir
-    cfg.wilayah = ", ".join(wilayah)  # bridge: removed by C2b
+    cfg.wilayah = None; cfg.provinsi = list(provinsi); cfg.kabupaten = list(kabupaten)
     cfg.jenis_peta, cfg.tipe_peta, cfg.skala_peta = peta, [tipe], entry['skala']
     cfg.year = int(entry['year'])
     cfg.dasarian = int(entry['dasarian']) if entry['skala'] == 'Dasarian' and entry.get('dasarian') else None
@@ -267,7 +267,7 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     name = _make_name(entry, taken)
     os.makedirs(out_dir, exist_ok=True)
     raw_dir = tempfile.mkdtemp(prefix='.raw-', dir=out_dir)
-    peta, tipe = _set_cfg(entry, paths, provinsi + kabupaten, raw_dir, options)
+    peta, tipe = _set_cfg(entry, paths, provinsi, kabupaten, raw_dir, options)
 
     data = None
     files = []

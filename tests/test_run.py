@@ -116,11 +116,12 @@ def test_invalid_options_fail_before_execute(monkeypatch, tmp_path, item):
 
 
 def test_region_string_and_list_normalize_equally(monkeypatch, tmp_path):
-    observed = fake_execute(monkeypatch)
+    fake_execute(monkeypatch)
+    region = lambda: (cfg.wilayah, list(cfg.provinsi), list(cfg.kabupaten))
     run.create_map(entry(), {"input": "forecast.csv"}, " Papua Barat, Papua Barat Daya ", [], tmp_path)
-    first = observed[-1][-1]
+    first = region()
     run.create_map(entry(), {"input": "forecast.csv"}, ["Papua Barat", "Papua Barat Daya"], None, tmp_path)
-    assert observed[-1][-1] == first == "Papua Barat, Papua Barat Daya"
+    assert region() == first == (None, ["Papua Barat", "Papua Barat Daya"], [])
     with pytest.raises(ValueError, match="at least one"):
         run.create_map(entry(), {}, None, " , ", tmp_path)
 
