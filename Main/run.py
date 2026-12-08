@@ -5,10 +5,11 @@ import re
 import shutil
 import tempfile
 import time
+from datetime import date
 
 from . import execute
 from .config import cfg
-from .filenames import MAPS
+from .filenames import MAPS, _offers, dasarian_of_day, detect_maps, parse_filename
 from .utils import dasarian_romawi, number_to_bulan
 
 
@@ -16,6 +17,213 @@ MAPS_ALL = dict(MAPS, NOR=('Normal', 'Curah Hujan'))
 PROB_KEYS = ('b50', 'b100', 'b150', 'a50', 'a100', 'a150')
 WITH_VERSION = ('PCH', 'PSH', 'PROB', 'VER', 'BIAS', 'HTH')
 _DEFAULT_STASIUN = cfg.nama_stasiun
+
+
+def _input_columns(path):
+    """Read just the header, using the same formats as the map loaders."""
+    import pandas as pd
+
+    ext = os.path.splitext(path)[1].lower()
+    if ext == '.csv':
+        return list(pd.read_csv(path, sep=None, engine='python', nrows=0).columns)
+    if ext in ('.xls', '.xlsx'):
+        return list(pd.read_excel(path, nrows=0).columns)
+    raise ValueError(f"Unsupported input format: {path}")
+
+
+def _period_value(value, name, minimum, maximum):
+    if value is None:
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"--{name} must be an integer") from None
+    if not minimum <= number <= maximum:
+        raise ValueError(f"--{name} must be between {minimum} and {maximum}")
+    return number
+
+
+def _free_input(parsed, columns, role, kind, file_key, *, skala=None, year=None,
+                month=None, dasarian=None, version=None, is_free=True):
+    """Return a parse_filename-shaped record with explicit fields filled in."""
+    item = dict(parsed or {})
+    item.update(file=file_key, role=role, kind=kind)
+    if is_free:
+        item.setdefault('year', None)
+        item.setdefault('month', None)
+        item.setdefault('dasarian', None)
+        item.setdefault('year_ver', None)
+        item.setdefault('month_ver', None)
+        item.setdefault('dasarian_ver', None)
+        item.setdefault('version', None)
+
+    requested = {
+        'year': _period_value(year, 'year', 1, 9999),
+        'month': _period_value(month, 'month', 1, 12),
+        'dasarian': _period_value(dasarian, 'dasarian', 1, 3),
+    }
+    name = os.path.basename(file_key)
+    if (requested['dasarian'] is not None and item.get('year') is not None
+            and item.get('dasarian') is None):
+        # A dated name without a dasarian is a monthly file.
+        raise ValueError(f"--dasarian contradicts {name} (monthly)")
+    for field, value in requested.items():
+        if value is not None:
+            if item.get(field) is not None and item[field] != value:
+                raise ValueError(f"--{field} {value} contradicts {os.path.basename(file_key)} ({item[field]})")
+            if item.get(field) is None:
+                item[field] = value
+
+    version_date = None
+    if version:
+        try:
+            version_date = date.fromisoformat(version)
+        except (TypeError, ValueError):
+            raise ValueError("--version must be YYYY-MM-DD") from None
+        version_tuple = (version_date.year, version_date.month, version_date.day)
+        version_fields = (version_date.year, version_date.month, dasarian_of_day(version_date.day))
+        existing = item.get('version')
+        if existing and tuple(existing) != version_tuple:
+            raise ValueError(f"--version {version} contradicts {os.path.basename(file_key)} ({existing[0]:04d}-{existing[1]:02d}-{existing[2]:02d})")
+        for field, value in zip(('year_ver', 'month_ver', 'dasarian_ver'), version_fields):
+            if item.get(field) is not None and item[field] != value:
+                raise ValueError(f"--version {version} contradicts {os.path.basename(file_key)}")
+            item[field] = value
+        item['version'] = version_tuple
+        item['version_day'] = version_date.day
+    else:
+        item.setdefault('version_day', item['version'][2] if item.get('version') else None)
+
+    missing = [f"--{field}" for field in ('year', 'month') if item.get(field) is None]
+    if role in ('hth', 'prakiraan') and item.get('year_ver') is None:
+        missing.append('--version')
+    if missing:
+        raise ValueError(f"{os.path.basename(file_key)} needs {', '.join(missing)}")
+
+    month_now, das_now, year_now = item.get('month'), item.get('dasarian'), item.get('year')
+    if year_now is not None and not 1 <= year_now <= 9999:
+        raise ValueError(f"{name}: year {year_now} must be between 1 and 9999")
+    if month_now is not None and not 1 <= month_now <= 12:
+        raise ValueError(f"{name}: month {month_now} must be between 1 and 12")
+    if das_now is not None and not 1 <= das_now <= 3:
+        raise ValueError(f"{name}: dasarian {das_now} must be between 1 and 3")
+    if item.get('version'):
+        try:
+            date(*item['version'])
+        except (TypeError, ValueError):
+            raise ValueError(f"{name}: version {tuple(item['version'])} is not a real date") from None
+    if kind == 'spi' and (das_now is not None or skala == 'Dasarian'):
+        raise ValueError("SPI is monthly only")
+
+    inferred_skala = 'Dasarian' if item.get('dasarian') is not None else 'Bulanan'
+    if skala and skala not in ('Bulanan', 'Dasarian'):
+        raise ValueError("--skala must be Bulanan or Dasarian")
+    if skala == 'Dasarian' and item.get('dasarian') is None:
+        if is_free:
+            raise ValueError(f"{os.path.basename(file_key)} needs --dasarian with --skala Dasarian")
+        raise ValueError(f"--skala Dasarian contradicts {os.path.basename(file_key)}")
+    if skala == 'Bulanan' and item.get('dasarian') is not None:
+        raise ValueError(f"--skala Bulanan contradicts {os.path.basename(file_key)}")
+    item['offers'] = _offers(kind, item.get('dasarian'), columns)
+    return item, inferred_skala
+
+
+def resolve_inputs(files, forecast=None, analysis=None, jenis=None, tipe=None,
+                   skala=None, year=None, month=None, dasarian=None, version=None):
+    """Resolve recognized and explicitly described files into create_map entries.
+
+    Returns ``(entries, paths)``. ``paths`` maps each entry's base-name ``file``
+    key to its absolute filesystem path. Each entry has the fields emitted by
+    ``detect_maps`` plus ``role``, ``version_day`` and ``skala``.
+    """
+    if jenis == 'Normal' and (files or forecast or analysis):
+        raise ValueError("--jenis Normal takes no input files")
+    sources = [(path, None) for path in (files or [])]
+    if forecast:
+        sources.append((forecast, 'prakiraan'))
+    if analysis:
+        sources.append((analysis, 'analisis'))
+    paths, parsed_files, roles, scales = {}, [], {}, {}
+    for path, explicit_role in sources:
+        absolute = os.path.abspath(os.fspath(path))
+        if not os.path.isfile(absolute):
+            raise FileNotFoundError(absolute)
+        file_key = os.path.basename(absolute)
+        if file_key in paths:
+            raise ValueError(f"Input files have duplicate base name: {file_key}")
+        paths[file_key] = absolute
+        columns = _input_columns(absolute)
+        parsed = parse_filename(file_key, columns)
+        parsed_role = parsed.get('role') if parsed else None
+        if explicit_role:
+            role = explicit_role
+            if parsed_role == explicit_role:
+                inferred_kind = parsed['kind']
+            else:
+                inferred_kind = ('prob' if jenis == 'Probabilistik' else
+                                 'psh' if role == 'prakiraan' and tipe == 'Sifat Hujan' else
+                                 'pch' if role == 'prakiraan' else
+                                 'spi' if tipe == 'SPI' else 'analisis')
+        elif parsed:
+            role, inferred_kind = parsed['role'], parsed['kind']
+        else:
+            role_by_jenis = {'Prakiraan': 'prakiraan', 'Probabilistik': 'prakiraan',
+                             'Analisis': 'analisis', 'HTH': 'hth'}
+            if jenis not in role_by_jenis:
+                raise ValueError(f"{file_key} is not recognized; add --forecast or --analysis, or set --jenis")
+            role = role_by_jenis[jenis]
+            inferred_kind = ('prob' if jenis == 'Probabilistik' else
+                             'psh' if role == 'prakiraan' and tipe == 'Sifat Hujan' else
+                             'pch' if role == 'prakiraan' else
+                             'spi' if tipe == 'SPI' else 'analisis' if role == 'analisis' else 'hth')
+        if parsed is None:
+            parsed = {
+                'file': file_key, 'role': role, 'kind': inferred_kind, 'model': None,
+                'year': None, 'month': None, 'dasarian': None,
+                'year_ver': None, 'month_ver': None, 'dasarian_ver': None,
+                'version': None,
+            }
+        # A supplied role flag intentionally overrides a recognized file's role.
+        parsed, map_scale = _free_input(
+            parsed, columns, role,
+            parsed['kind'] if parsed_role == role else inferred_kind,
+            file_key, skala=skala,
+            year=year, month=month, dasarian=dasarian, version=version,
+            is_free=not bool(parse_filename(file_key, columns)),
+        )
+        parsed_files.append(parsed)
+        roles[file_key] = role
+        scales[file_key] = map_scale
+
+    if not parsed_files and jenis == 'Normal':
+        y = _period_value(year, 'year', 1, 9999)
+        m = _period_value(month, 'month', 1, 12)
+        missing = [f"--{name}" for name, value in (('year', y), ('month', m)) if value is None]
+        das = _period_value(dasarian, 'dasarian', 1, 3)
+        scale = skala or 'Bulanan'
+        if scale not in ('Bulanan', 'Dasarian'):
+            raise ValueError("--skala must be Bulanan or Dasarian")
+        if scale == 'Dasarian' or das is not None:
+            raise ValueError("Normal is monthly only")
+        if missing:
+            raise ValueError(f"Normal needs {', '.join(missing)}")
+        return ([dict(code='NOR', role=None, skala=scale, year=y, month=m,
+                      dasarian=das, year_ver=None, month_ver=None, dasarian_ver=None,
+                      version_day=None, file=None, file_pembanding=None, kolom=None,
+                      kolom_pembanding=None, cadangan=False, stem='NOR')], {})
+    if not parsed_files:
+        raise ValueError("no input files; provide files or --jenis Normal")
+
+    maps = detect_maps(parsed_files)
+    for entry in maps:
+        main_source = next(item for item in parsed_files if item['file'] == entry['file'])
+        entry['role'] = None if entry['code'] in ('VER', 'BIAS') else roles[entry['file']]
+        entry['version_day'] = main_source.get('version_day')
+        entry['skala'] = scales[entry['file']]
+    # SPI is monthly only: a dasarian analysis file with an SPI column still
+    # makes its ACH/ASH maps, without an SPI one.
+    maps = [m for m in maps if not (m['code'] == 'SPI' and m['skala'] == 'Dasarian')]
+    return maps, paths
 
 
 class MissingOutputs(Exception):

@@ -30,6 +30,9 @@ dependencies = [
     "google-genai",
 ]
 
+[project.scripts]
+create_map = "Main.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",

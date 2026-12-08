@@ -163,3 +163,136 @@ def test_figures_and_images_close_after_success_and_execute_failure(monkeypatch,
         run.create_map(entry(), {}, ["Papua Barat"], [], tmp_path)
     assert not plt.fignum_exists(leaked_figures[0].number)
     assert plt.fignum_exists(caller_fig.number)
+
+
+def _csv(path, header):
+    Path(path).write_text(header + "\n", encoding="utf-8")
+    return path
+
+
+def test_resolve_inputs_pairs_free_forecast_and_analysis(tmp_path):
+    forecast = _csv(tmp_path / "forecast.csv", "LON,LAT,VAL")
+    analysis = _csv(tmp_path / "analysis.csv", "LON,LAT,CH")
+    entries, paths = run.resolve_inputs([], forecast=forecast, analysis=analysis,
+                                        year=2026, month=1, version="2025-12-11")
+    by_code = {item['code']: item for item in entries}
+    assert set(by_code) == {"PCH", "ACH", "VER", "BIAS"}
+    assert by_code["PCH"]["role"] == "prakiraan"
+    assert by_code["ACH"]["role"] == "analisis"
+    assert by_code["VER"]["role"] is None
+    assert by_code["BIAS"]["role"] is None
+    assert by_code["VER"]["file"] == "forecast.csv"
+    assert by_code["VER"]["file_pembanding"] == "analysis.csv"
+    assert by_code["PCH"]["kolom"] == "VAL"
+    assert by_code["ACH"]["kolom"] == "CH"
+    assert by_code["PCH"]["version_day"] == 11
+    assert paths == {"forecast.csv": str(Path(forecast).resolve()),
+                     "analysis.csv": str(Path(analysis).resolve())}
+
+
+def test_resolve_inputs_free_kind_scale_and_period_flags(tmp_path):
+    forecast = _csv(tmp_path / "rain.csv", "LON,LAT,SH")
+    entries, _ = run.resolve_inputs([forecast], jenis="Prakiraan", tipe="Sifat Hujan",
+                                     skala="Dasarian", year=2026, month=4,
+                                     dasarian=2, version="2026-03-21")
+    assert entries[0]["code"] == "PSH"
+    assert entries[0]["kolom"] == "SH"
+    assert entries[0]["skala"] == "Dasarian"
+    assert (entries[0]["year"], entries[0]["month"], entries[0]["dasarian"]) == (2026, 4, 2)
+    assert (entries[0]["year_ver"], entries[0]["month_ver"],
+            entries[0]["dasarian_ver"], entries[0]["version_day"]) == (2026, 3, 3, 21)
+
+
+def test_resolve_inputs_free_prob_and_spi_kinds(tmp_path):
+    probabilistic = _csv(tmp_path / "prob.csv", "LON,LAT,b50,b100,b150,a50,a100,a150")
+    probability, _ = run.resolve_inputs([probabilistic], jenis="Probabilistik", year=2026,
+                                        month=2, version="2026-01-01")
+    assert [item["code"] for item in probability] == ["PROB"]
+    spi = _csv(tmp_path / "spi.csv", "LON,LAT,SPI")
+    spi_entries, _ = run.resolve_inputs([spi], jenis="Analisis", tipe="SPI", year=2026, month=4)
+    assert [item["code"] for item in spi_entries] == ["SPI"]
+
+
+def test_resolve_inputs_detected_dates_and_contradiction(tmp_path):
+    source = _csv(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv", "LON,LAT,VAL")
+    entries, _ = run.resolve_inputs([source], year=2026)
+    assert entries[0]["year"] == 2026
+    assert entries[0]["version_day"] == 1
+    with pytest.raises(ValueError, match="contradicts"):
+        run.resolve_inputs([source], month=2)
+    with pytest.raises(ValueError, match="--version.*contradicts"):
+        run.resolve_inputs([source], version="2025-11-01")
+
+
+def test_resolve_inputs_role_flag_preserves_recognized_probabilistic_kind(tmp_path):
+    source = _csv(tmp_path / "pch_prob.2026.02_ver_2026.01.01.csv",
+                  "LON,LAT,b50,b100,b150,a50,a100,a150")
+    entries, _ = run.resolve_inputs([], forecast=source)
+    assert [item["code"] for item in entries] == ["PROB"]
+    assert entries[0]["role"] == "prakiraan"
+
+
+def test_resolve_inputs_hth_missing_dates_reports_all_flags(tmp_path):
+    source = _csv(tmp_path / "hth.csv", "POS,LON,LAT,HTH")
+    with pytest.raises(ValueError, match=r"--year, --month, --version"):
+        run.resolve_inputs([source])
+
+
+def test_resolve_inputs_normal_has_no_file(tmp_path):
+    entries, paths = run.resolve_inputs([], jenis="Normal", year=2026, month=2)
+    assert paths == {}
+    assert entries[0]["code"] == "NOR"
+    assert entries[0]["role"] is None
+    assert entries[0]["skala"] == "Bulanan"
+
+
+def test_resolve_inputs_rejects_duplicate_base_names(tmp_path):
+    first = tmp_path / "first" / "same.csv"
+    second = tmp_path / "second" / "same.csv"
+    first.parent.mkdir()
+    second.parent.mkdir()
+    _csv(first, "LON,LAT,VAL")
+    _csv(second, "LON,LAT,VAL")
+    with pytest.raises(ValueError, match="duplicate base name: same.csv"):
+        run.resolve_inputs([first, second], jenis="Prakiraan", year=2026,
+                           month=1, version="2025-12-01")
+
+
+def test_resolve_inputs_monthly_dated_file_rejects_dasarian_flag(tmp_path):
+    source = _csv(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv", "LON,LAT,VAL")
+    with pytest.raises(ValueError, match="--dasarian contradicts"):
+        run.resolve_inputs([source], dasarian=2)
+    hth = _csv(tmp_path / "hth.csv", "POS,LON,LAT,HTH")
+    entries, _ = run.resolve_inputs([hth], year=2026, month=1, dasarian=2, version="2025-12-11")
+    assert entries[0]["dasarian"] == 2
+
+
+def test_resolve_inputs_spi_and_normal_are_monthly_only(tmp_path):
+    spi = _csv(tmp_path / "spi.csv", "LON,LAT,SPI")
+    with pytest.raises(ValueError, match="SPI is monthly only"):
+        run.resolve_inputs([spi], jenis="Analisis", tipe="SPI", year=2026, month=4, dasarian=2)
+    with pytest.raises(ValueError, match="SPI is monthly only"):
+        run.resolve_inputs([spi], jenis="Analisis", tipe="SPI", skala="Dasarian",
+                           year=2026, month=4, dasarian=2)
+    with pytest.raises(ValueError, match="Normal is monthly only"):
+        run.resolve_inputs([], jenis="Normal", skala="Dasarian", year=2026, month=2, dasarian=1)
+    with pytest.raises(ValueError, match="Normal is monthly only"):
+        run.resolve_inputs([], jenis="Normal", year=2026, month=2, dasarian=1)
+    das = _csv(tmp_path / "BlendGSMAP_POS.202503dec02.csv", "LON,LAT,CH,SH%,SPI")
+    entries, _ = run.resolve_inputs([das])
+    assert sorted(e["code"] for e in entries) == ["ACH", "ASH"]
+
+
+def test_resolve_inputs_validates_merged_period(tmp_path):
+    source = _csv(tmp_path / "pch_ensMean.2026.13_ver_2025.12.01.csv", "LON,LAT,VAL")
+    with pytest.raises(ValueError, match="month 13"):
+        run.resolve_inputs([source])
+    bad_day = _csv(tmp_path / "pch_ensMean.2026.01_ver_2025.02.30.csv", "LON,LAT,VAL")
+    with pytest.raises(ValueError, match="not a real date"):
+        run.resolve_inputs([bad_day])
+
+
+def test_resolve_inputs_normal_rejects_input_files(tmp_path):
+    source = _csv(tmp_path / "x.csv", "LON,LAT,VAL")
+    with pytest.raises(ValueError, match="--jenis Normal takes no input files"):
+        run.resolve_inputs([source], jenis="Normal", year=2026, month=1)
