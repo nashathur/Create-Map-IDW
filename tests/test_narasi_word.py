@@ -1,5 +1,7 @@
 """Narration, table and Word helpers. Gemini is never called."""
 
+import contextlib
+
 import pandas as pd
 import pytest
 
@@ -210,7 +212,11 @@ def test_arrange_word_keeps_angle_brackets(tmp_path, monkeypatch):
     d.add_paragraph('{{ text1 }}')
     d.add_paragraph('{{p text2 }}')
     d.save(tmp_path / 'template_doc.docx')
-    monkeypatch.setattr(word, 'CACHE_DIR', str(tmp_path))
+
+    @contextlib.contextmanager
+    def fake_asset(name):
+        yield tmp_path / name
+    monkeypatch.setattr(word, 'asset_file', fake_asset)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(word, 'get_full_narration', lambda md: 'Bawah Normal (<85%) & Atas Normal (>115%)')
     monkeypatch.setattr(word, 'build_table_data',

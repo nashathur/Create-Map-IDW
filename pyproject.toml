@@ -33,8 +33,13 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
+    "build>=1.0",          # tests/test_assets.py builds the wheel and sdist
+    "setuptools>=61.0",    # offline build (--no-isolation) needs the backend installed
 ]
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["Main*"]
+
+[tool.setuptools.package-data]
+Main = ["assets/*.png", "assets/*.docx", "assets/*.xlsx"]

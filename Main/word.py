@@ -9,7 +9,7 @@ import re
 
 from .config import cfg, CACHE_DIR
 from .utils import number_to_bulan, dasarian_romawi
-from .static import redownload
+from .static import asset_file
 from .status import update as status_update
 from .narasi import get_full_narration, build_table_data
 
@@ -246,13 +246,18 @@ def arrange_word(map_data):
         image_buffer.seek(0)
 
         # Load template and build context
-        template_path = os.path.join(CACHE_DIR, 'template_doc.docx')
+        # DocxTemplate reads its file lazily, so hand it the bytes, not a path.
+        with asset_file('template_doc.docx') as template_path:
+            with open(template_path, 'rb') as template_file:
+                template_bytes = io.BytesIO(template_file.read())
         try:
-            doc = DocxTemplate(template_path)
-        except Exception:
-            status_update("template_doc.docx is missing or corrupted, re-downloading")
-            redownload("template_doc.docx")
-            doc = DocxTemplate(template_path)
+            doc = DocxTemplate(template_bytes)
+            doc.init_docx()
+        except Exception as exc:
+            raise RuntimeError(
+                "Packaged asset template_doc.docx is missing or corrupted; "
+                "reinstall the create-map-idw package"
+            ) from exc
 
         # Build table for text2 field (if applicable)
         if table_data:

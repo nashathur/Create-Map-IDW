@@ -6,6 +6,8 @@ Static file management: downloads, fonts, basemap, elevation data.
 import os
 import time
 import urllib.request
+from contextlib import contextmanager
+from importlib.resources import as_file, files
 
 import numpy as np
 import geopandas as gpd
@@ -23,6 +25,28 @@ from .status import update as status_update
 # =============================================================================
 
 _FONT_FILES = ['ARIAL.TTF', 'ARIALBD.TTF', 'ArialMdm.ttf']
+
+PACKAGED_ASSETS = frozenset({
+    'template_ch_bulanan.png',
+    'template_ch_das.png',
+    'template_sh.png',
+    'template_verifikasi.png',
+    'template_probabilistik.png',
+    'template_hth.png',
+    'template_spi.png',
+    'template_doc.docx',
+    'DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx',
+})
+
+
+@contextmanager
+def asset_file(name):
+    """Yield a filesystem path to a packaged asset for the duration of the context."""
+    if name not in PACKAGED_ASSETS:
+        raise ValueError(f"Not a packaged asset: {name}")
+    resource = files('Main') / 'assets' / name
+    with as_file(resource) as path:
+        yield path
 
 
 def _ensure_fonts():
@@ -60,6 +84,8 @@ def download_static_files():
     os.makedirs(CACHE_DIR, exist_ok=True)
     status_update("Checking static files")
     for filename, url in STATIC_FILES.items():
+        if filename in PACKAGED_ASSETS:
+            continue
         filepath = os.path.join(CACHE_DIR, filename)
         if not os.path.exists(filepath):
             status_update(f"Downloading {filename}")
@@ -87,6 +113,8 @@ def download_required_files(peta, tipe, skala):
         required.append('template_doc.docx')
 
     for filename in required:
+        if filename in PACKAGED_ASSETS:
+            continue
         filepath = os.path.join(CACHE_DIR, filename)
         if not os.path.exists(filepath):
             url = STATIC_FILES.get(filename)
@@ -144,6 +172,10 @@ OTHERS_SIMPLIFY_TOL = 0.001
 
 def redownload(filename, max_retries=4):
     """Delete and re-download a static file with exponential backoff."""
+    if filename in PACKAGED_ASSETS:
+        raise FileNotFoundError(
+            f"{filename} is included with the create-map-idw package; reinstall the package"
+        )
     filepath = os.path.join(CACHE_DIR, filename)
     url = STATIC_FILES.get(filename)
     if url is None:

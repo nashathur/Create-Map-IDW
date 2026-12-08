@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
 
 from .config import cfg, CACHE_DIR
-from .static import font_path, redownload
+from .static import PACKAGED_ASSETS, asset_file, font_path, redownload
 from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasarian_to_date
 from .status import update as status_update
 
@@ -70,13 +70,23 @@ def image_template():
         else:
             raise ValueError("Invalid peta.")
         status_update("Retrieving background template")
-        filepath = os.path.join(CACHE_DIR, template_filename)
-        try:
-            background_template = load_image_to_memory(filepath).convert("RGBA")
-        except Exception:
-            status_update(f"{template_filename} is missing or corrupted, re-downloading")
-            redownload(template_filename)
-            background_template = load_image_to_memory(filepath).convert("RGBA")
+        if template_filename in PACKAGED_ASSETS:
+            try:
+                with asset_file(template_filename) as filepath:
+                    background_template = load_image_to_memory(filepath).convert("RGBA")
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Packaged asset {template_filename} is missing or corrupted; "
+                    "reinstall the create-map-idw package"
+                ) from exc
+        else:
+            filepath = os.path.join(CACHE_DIR, template_filename)
+            try:
+                background_template = load_image_to_memory(filepath).convert("RGBA")
+            except Exception:
+                status_update(f"{template_filename} is missing or corrupted, re-downloading")
+                redownload(template_filename)
+                background_template = load_image_to_memory(filepath).convert("RGBA")
         return draw_station_label(background_template, template_filename)
     except KeyError:
         raise ValueError("Invalid combination of peta, skala, and tipe")
