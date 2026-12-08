@@ -520,7 +520,7 @@ def _read_grey():
 
 def load_basemap(region, include_others=True, others_buffer_deg=2.0, simplify_others=True):
     sel = _selection(region)
-    status_update(f"Loading basemap for {region}")
+    status_update(f"Loading basemap for {_format_title(sel.parts)}")
     main = load_idkab(sel.keys)
     main = main[main['src_order'].isin(sel.src_orders)].sort_values('src_order', kind='stable').copy()
     main = main.drop(columns=['src_order'])
