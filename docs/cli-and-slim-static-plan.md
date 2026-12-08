@@ -365,7 +365,7 @@ C2.1 **Build script** kept in the repo (`tools/build_idkab.py`). It records the 
   - its rows carry the same index and `src_order` as the district files;
   - all districts are simplified together, so neighbours share one simplified edge.
 
-  The tolerance is the method's simplification setting, not a guaranteed maximum shift. Whether the grey areas look right is judged on renders (C2.5), including the smallest district view, where 0.001 deg is the most pixels.
+  The tolerance is the method's simplification setting, not a guaranteed maximum shift. Whether the grey areas look right is judged on renders (C2.5), including the smallest district view, where 0.001 deg is the most pixels. Accepted (user, 2026-12-08) on the wave 1 renders: at Kota Magelang, the closest zoom, a hairline of grey edge shows beside the yellow in places; the province view is clean.
 
   There is no overlap check or repair (user, 2026-12-07: the old border defects came from the coarse resolution, not from the source data). So the coverage's validity stays deliberately unverified, and the renders are the check.
 - **An index** of a few KB, shipped in `Main/assets/` (written there by C2b):
@@ -551,7 +551,7 @@ Settled 2026-12-07:
 - The notebook moves onto the package (Phase N) and drops Google Drive and the sign-in step.
 - Bias follows the depth switch (A5).
 - Boundaries (C2):
-  - `load_idkab(keys)` downloads only the requested districts at full detail, plus one grey file built with `coverage_simplify` at 0.001 deg;
+  - `load_idkab(keys)` downloads only the requested districts at full detail, plus one grey file built with `coverage_simplify` at 0.001 deg (renders accepted 2026-12-08);
   - the national form of `load_idkab` is removed;
   - no overlap check on the source boundaries.
 - Fonts: Liberation Sans everywhere on the maps, with labels in Regular.
