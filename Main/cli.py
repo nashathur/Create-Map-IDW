@@ -194,9 +194,9 @@ def _main(args, real_out, tee):
     try:
         entries, paths = _resolve(args)
         selected = _selected_maps(entries, args.maps, args.all_versions)
-        if args.word and any(item['code'] == 'BIAS' for item in selected):
+        if args.word and all(item['code'] == 'BIAS' for item in selected):
             _error_line('BAD_ARG', '--word is not supported for BIAS',
-                        'drop --word or pick maps with --maps without BIAS')
+                        'drop --word or pick other maps with --maps')
             return 2
         if args.list:
             for entry in selected:
@@ -228,6 +228,10 @@ def _main(args, real_out, tee):
                'csv': args.csv, 'verif_mode': args.verif_mode}
     if args.station is not None:
         options['stasiun'] = args.station
+    # Bias has no Word report: with other maps selected it is skipped, not an error.
+    if args.word and any(item['code'] == 'BIAS' for item in selected):
+        print('WARN create_map WORD_SKIPPED: no Word file for Bias maps | '
+              'fix: none needed; the other maps get theirs', file=sys.stderr)
     out_dir = os.path.abspath(args.out)
     made_paths, taken = [], []
     failed = False
@@ -236,7 +240,7 @@ def _main(args, real_out, tee):
 
     interrupted = False
     for entry in selected:
-        resolved = dict(entry, opsi=dict(options))
+        resolved = dict(entry, opsi=dict(options, word=options['word'] and entry['code'] != 'BIAS'))
         before = _files_in(out_dir)
         try:
             name, files, _ = run.create_map(resolved, paths, provinsi, kabupaten,

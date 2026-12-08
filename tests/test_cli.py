@@ -97,7 +97,55 @@ def test_word_with_selected_bias_is_rejected(tmp_path, monkeypatch, capsys):
                      "--word", "--year", "2026", "--month", "1",
                      "--provinsi", "Papua Barat"]) == 2
     result = capsys.readouterr()
-    assert "drop --word or pick maps with --maps without BIAS" in result.err
+    assert "drop --word or pick other maps with --maps" in result.err
+    assert result.out == ""
+
+
+def _pair_with_word(tmp_path, monkeypatch, *extra):
+    """Run a forecast + analysis pair with --word; create_map writes each expected output."""
+    source = _input(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv")
+    analysis = _input(tmp_path / "BlendGSMAP_POS.202601.csv", "LON,LAT,CH,SH%")
+    _region(monkeypatch)
+    observed = []
+
+    def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
+        observed.append(entry)
+        os.makedirs(out_dir, exist_ok=True)
+        files = []
+        for item in run.expected_outputs(entry):      # raises if Bias were asked for Word
+            kind = item.partition(":")[0]
+            path = Path(out_dir, f"{entry['code']}.{ {'png': 'png', 'csv': 'csv', 'word': 'docx'}[kind] }")
+            path.write_bytes(b"x")
+            files.append(str(path))
+        return entry["code"], files, 0.0
+
+    monkeypatch.setattr(run, "create_map", create_map)
+    code = cli.main([source, analysis, "--word", "--provinsi", "Papua Barat",
+                     "--out", str(tmp_path / "out"), *extra])
+    return code, observed
+
+
+def test_word_with_bias_among_other_maps_skips_bias_with_one_warning(tmp_path, monkeypatch, capsys):
+    code, observed = _pair_with_word(tmp_path, monkeypatch, "--maps", "VER,BIAS")
+    result = capsys.readouterr()
+    assert code == 0
+    assert {e["code"]: e["opsi"]["word"] for e in observed} == {"VER": True, "BIAS": False}
+    made = [Path(line).name for line in result.out.splitlines()]
+    assert all(Path(line).is_file() for line in result.out.splitlines())
+    assert sorted(made) == ["BIAS.png", "VER.docx", "VER.png"]
+    warns = [l for l in result.err.splitlines() if l.startswith("WARN create_map")]
+    assert warns == ["WARN create_map WORD_SKIPPED: no Word file for Bias maps | "
+                     "fix: none needed; the other maps get theirs"]
+    assert "ERROR" not in result.err
+
+
+def test_word_default_pair_gives_every_map_but_bias_word(tmp_path, monkeypatch, capsys):
+    code, observed = _pair_with_word(tmp_path, monkeypatch)
+    result = capsys.readouterr()
+    assert code == 0
+    words = {e["code"]: e["opsi"]["word"] for e in observed}
+    assert words.pop("BIAS") is False and words and all(words.values())
+    assert result.err.count("WORD_SKIPPED") == 1
 
 
 def test_map_selection_filters_backups_and_rejects_bad_codes(monkeypatch, capsys):
