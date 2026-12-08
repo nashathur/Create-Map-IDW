@@ -1469,3 +1469,4 @@ timestamp,jenis_peta,tipe_peta,skala_peta,wilayah,year,month,dasarian,year_ver,m
 2026-12-08T13:48:09.761083,Analisis,Curah Hujan,Dasarian,"Papua Barat, Papua Barat Daya",2026,11,3,2026,12,1,False,False,peta_20261208_134809_ACHdas_2026.11.png,8.75
 2026-12-08T15:34:32.022427,Prakiraan,Curah Hujan,Bulanan,"Papua Barat, Papua Barat Daya",2026,1,1,2025,12,1,False,True,peta_20261208_153431_PCH_2026.01_ver_2025.12.png,9.27
 2026-12-08T15:34:56.477675,Probabilistik,Curah Hujan,Bulanan,"Papua Barat, Papua Barat Daya",2026,2,1,2026,1,1,False,True,peta_20261208_153456_PCH_Prob_2026.02_ver_2026.01.png,22.06
+2026-12-08T15:35:03.033741,Analisis,Curah Hujan,Bulanan,"Papua Barat, Papua Barat Daya",2026,1,1,2025,12,1,False,True,peta_20261208_153503_ACH_2026.01.png,4.32
