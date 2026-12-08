@@ -35,7 +35,7 @@ Status (2026-12-07): plan only; nothing built. Revised after two Codex reviews t
 | Download size | Working range: tens of MB for one province | Cost only |
 | CLI vs notebook run, same settings | Exact on every data row above; same image content. Timestamps in names and Gemini text excluded | Same `execute()` underneath |
 
-Visual changes that become the default for every user: the depth layer (C1), the grey neighbour areas (C2), the font (D2), and Bias maps without depth when depth is off (A5). Everything else must produce the same data.
+Visual changes that become the default for every user: the depth layer (C1), the grey neighbour areas (C2), the font (D2), the header's agency and station lines (D3), and Bias maps without depth when depth is off (A5). Everything else must produce the same data.
 
 The notebook is the exception: its maps change on purpose, from its own IDW copy to the package's PCHIP output. Its new output is held to the CLI row above, not to its old output.
 
@@ -457,6 +457,26 @@ D2. **Fonts: a separate, visible change.** Arial isn't redistributable. Liberati
   - ticks, scores and colour bar still fit.
 - Taking Arial off the public release is a separate compatibility decision, for later. **Open:** when.
 
+D3. **Agency line and station name drawn together, placed by the station name's length** (user, 2026-12-08). Today "BADAN METEOROLOGI KLIMATOLOGI DAN GEOFISIKA" is pixels in every template (`Main/assets/template_*.png`, still in Arial), and `template.draw_station_label` fits the station name into the fixed strip under it (`STATION_LABEL_LAYOUT`, a 42 px box), shrinking it to fit the width.
+- **The problem:** a long name only gets that strip. *Stasiun Meteorologi Maritim Kelas II Domine Eduard Osok Sorong Papua Barat Daya* prints at size 18, against 35 for a short name, and widening to the full panel only reaches 19. A two-line mock-up inside today's strip reached size 26 but sat tight against the agency line and the border (`_localrun/station_mock.png`).
+- **Templates:**
+  - Erase the agency line from all seven packaged templates (`ch_bulanan`, `ch_das`, `sh`, `verifikasi`, `probabilistik`, `hth`, `spi`): white it out, nothing else in the image changes.
+  - The release copies stay as they are, for older versions.
+- **Code draws both lines** in Liberation Sans Bold, centred, as one block in the template's free area. That area runs from just below the logo's "BMKG" lettering to just above the panel border, measured per template.
+  - **Agency line:** at today's size, unless the block needs the room.
+  - **Station name, short:** if it fits on one line at its full size (today's `size` per template), it goes on one line. With a short name, the block looks as it does today: agency line, then the station name at full size.
+  - **Station name, long:** otherwise it splits into two lines at the word break that gives the most even halves, at the largest size that fits both the width and the area's height. The agency line moves up as far as the area allows to make room.
+  - **Shrinking:** if even two lines would fall below a readable floor, the name shrinks on two lines (no third line).
+  - **Empty station name:** the agency line alone, at today's position.
+- **Limits:** nothing may touch the logo, the border or the text above it.
+  - The layout table replaces `STATION_LABEL_LAYOUT` with, per template: the free area's box, the centre x, and the full sizes of the two lines.
+  - `cfg.nama_stasiun` stays the only setting.
+- **Tolerance:** visual only, like the fonts. Header pixels differ from `0229bc7` by design; every data channel stays exact.
+- **Checks:**
+  - renders of all seven templates with four station names: the default *Stasiun Klimatologi Papua Barat*, a medium one, the long Sorong name above, and an empty one;
+  - a unit test of the layout function: one line or two, and the block inside its area for each template.
+- **Who:** a Codex build after wave 4 merges, before the final steps. Reviews: Codex review plus Antigravity review, and Claude checks the renders before the user sees them.
+
 ## Parallel execution
 
 Two jobs never write the same file at the same time; that rule decides what runs together.
@@ -486,6 +506,7 @@ Who does what:
 | D2b fonts | `Main/static.py` (`font_path`), `Main/assets/fonts/`, `Main/config.py`, `Main/map_creation.py` and `Main/processors.py` (font family only) | C2b, A5 merged (same files) |
 | A4 README | `README.md` | A2, C2b merged |
 | N1 notebook rebuild | `Prakiraan.ipynb` | N0; A2, C2b merged |
+| D3 header lines | `Main/assets/template_*.png` (agency line erased), `Main/template.py` (header layout and drawing), `tests/` header test | wave 4 merged (D2b's fonts) |
 
 ### Waves
 
@@ -518,6 +539,8 @@ Who does what:
    - D2b is a Codex build.
    - A4: Codex drafts the README wording, and Claude checks it.
    - N1 is a Codex build of the notebook.
+   - **Done 2026-12-08:** `d489bae`, `f7af4f9`, `d9e51e1` and `4d4a522`, pushed. N1 runs the `create_map` command in a subprocess, not `Main.create_map`, because in the kernel the package would download the raw files before they are moved. It still imports `cli._error_line` and `cli._NO_REGION`.
+4b. **D3 header lines**, alone (user, 2026-12-08).
 5. **Final, in sequence:**
    1. The P0 checker on every fixture against the merged branch.
    2. The installed-package test: fresh env, empty cache, no network beyond the local asset folder, with a full map run, fonts included.
