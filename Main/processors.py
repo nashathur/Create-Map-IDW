@@ -372,6 +372,11 @@ def _verif_mode():
     return mode
 
 
+def _score_text(score):
+    """Map text for a skill score; '-' when it is undefined (None)."""
+    return '-' if score is None else f"{score * 100:.0f}%"
+
+
 def get_verif():
     mode = _verif_mode()
     status_update("Processing Verifikasi")
@@ -429,8 +434,8 @@ def get_verif():
 
         status_update("Adding metrics to plot")
         ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
-        ax.text(x_pos, middle_space, f"HSS: {((hss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-        ax.text(x_pos, bottom_space, f"PSS: {((pss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, middle_space, f"HSS: {_score_text(hss)}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, bottom_space, f"PSS: {_score_text(pss)}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
 
         rect_x = x_pos - (space * 0.5)
         rect_y = bottom_space - (space * 0.75)

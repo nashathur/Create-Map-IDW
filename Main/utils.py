@@ -324,15 +324,24 @@ def dasarian_to_date(dasarian):
 # =============================================================================
 
 def cohen_kappa(y1, y2):
+    """Cohen's kappa (= multi-category HSS). None when undefined: chance
+    agreement is 1, i.e. both series sit entirely in the same one category (0/0)."""
     y1 = np.asarray(y1)
     y2 = np.asarray(y2)
     n = len(y1)
     labels = np.unique(np.concatenate([y1, y2]))
-    po = np.sum(y1 == y2) / n
-    pe = sum((np.sum(y1 == c) * np.sum(y2 == c)) for c in labels) / (n * n)
-    return (po - pe) / (1 - pe) if pe != 1 else 0.0
+    agree = int(np.sum(y1 == y2))
+    chance = sum(int(np.sum(y1 == c)) * int(np.sum(y2 == c)) for c in labels)
+    if chance == n * n:  # integer counts: exact test, no float round-off
+        return None
+    po = agree / n
+    pe = chance / (n * n)
+    return (po - pe) / (1 - pe)
 
 def calculate_metrics(forecast_series, actual_series, contingency_table):
+    """Return (accuracy, hss, pss). hss/pss are None when undefined: PSS whenever
+    every observation is in one category (no observed variance, denominator 0),
+    HSS when forecast and observation are both entirely in the same one category."""
     status_update("Calculating verification metrics")
     total = contingency_table.loc['All', 'All']
 
@@ -347,7 +356,8 @@ def calculate_metrics(forecast_series, actual_series, contingency_table):
     pixoi = sum(contingency_table_probabilistic.iloc[i, -1] * contingency_table_probabilistic.iloc[-1, i] for i in range(n_categories))
     hits = sum(contingency_table_probabilistic.iloc[i, i] for i in range(n_categories))
     oi2 = sum(contingency_table_probabilistic.iloc[-1, i]**2 for i in range(n_categories))
-    pss = (hits - pixoi) / (1 - oi2)
+    observed_categories = sum(contingency_table.iloc[-1, i] > 0 for i in range(n_categories))
+    pss = None if observed_categories <= 1 else (hits - pixoi) / (1 - oi2)
     status_update("Metrics calculation complete")
     return accuracy, hss, pss
 

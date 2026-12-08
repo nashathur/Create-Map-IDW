@@ -375,8 +375,16 @@ def _kabupaten_template(items, kind, verb):
 def _metrics_sentence(map_data):
     if map_data.get('peta') != 'Verifikasi' or 'accuracy' not in map_data:
         return ''
-    return (f"Akurasi keseluruhan (PC) mencapai {map_data['accuracy']:.2%}, "
-            f"HSS sebesar {map_data['hss']:.2%}, dan PSS sebesar {map_data['pss']:.2%}.")
+    pc = f"Akurasi keseluruhan (PC) mencapai {map_data['accuracy']:.2%}"
+    hss, pss = map_data['hss'], map_data['pss']
+    # None = undefined (utils.calculate_metrics). HSS undefined implies PSS undefined.
+    if hss is None:
+        return (f"{pc}, sedangkan HSS dan PSS tidak dapat dihitung karena seluruh titik "
+                f"prakiraan dan observasi berada dalam satu kategori yang sama.")
+    if pss is None:
+        return (f"{pc}, HSS sebesar {hss:.2%}, sedangkan PSS tidak dapat dihitung karena "
+                f"seluruh titik observasi berada dalam satu kategori.")
+    return f"{pc}, HSS sebesar {hss:.2%}, dan PSS sebesar {pss:.2%}."
 
 
 _MARKDOWN = re.compile(r'[*_#`]+|^\s*[-•]\s*', re.MULTILINE)
