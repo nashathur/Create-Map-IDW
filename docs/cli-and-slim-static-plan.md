@@ -25,7 +25,7 @@ Status (2026-12-07): plan only; nothing built. Revised after two Codex reviews t
 | District matches of the counting join (`sjoin within`, `map_creation.py:545`, `:694`), every match row counted | **Exact**, same rows, multiplicity and order | Feeds `count_points`, narration percentages, Word tables, CSV row order |
 | Province/district category counts, PC/HSS/PSS, CSV rows, Word table contents | **Exact** | Numbers people rely on |
 | Which districts a `provinsi`/`kabupaten` request selects | **Exact**, by the rules in "Region selection": a name either resolves to one region or the run stops | Changes every number above |
-| Which districts a legacy `cfg.wilayah` request selects | **Exact**, today's `flexible_match` rules (C2.3), except fuzzy-score ties, which are hash-seed dependent today and stay so | Old notebooks must keep their maps |
+| Which districts a legacy `cfg.wilayah` request selects | **Exact**, today's `flexible_match` rules (C2.3), except fuzzy-score ties, which pick at random today (hash seed) and now stop the run | Old notebooks must keep their maps; a tied name never gave a reliable map |
 | Region and district names in the index | **Exact** match with the boundary data | Both resolvers match against them |
 | Requested districts' boundaries | **Full detail**, same rows, index, attributes and XY as today | Keeps every row above exact for any coordinate, on the grid or off it (HTH stations) |
 | Grey neighbour areas | Visual: shared edges line up, coasts look like coasts; judged on renders at the smallest district view and at province view | Only drawn, never counted |
@@ -50,7 +50,7 @@ A wrong pick still draws a good-looking map, so nobody notices that the counts a
 **Fields:**
 - CLI: `--provinsi "A, B"` and `--kabupaten "C, D"`, each comma-separated. At least one is required; both together select the union. There is no `--wilayah` in the CLI.
 - Package: `cfg.provinsi` and `cfg.kabupaten`, same meaning. Each takes a comma-separated string or a list; empty items are ignored.
-- `cfg.wilayah` stays for one release as a deprecated path. It resolves with today's `flexible_match` rules unchanged, so old notebooks get the same maps, faults included. `region_request()` warns once per process with a `FutureWarning`: unlike `DeprecationWarning`, Python shows it by default, and the warning is raised inside the package, not in the user's cell. Setting `cfg.wilayah` together with either new field stops with BAD_ARG. The release after removes it.
+- `cfg.wilayah` stays for one release as a deprecated path. It resolves with today's `flexible_match` rules, so old notebooks get the same maps, faults included, with one exception: a fuzzy-score tie stops the run instead of picking at random (user, 2026-12-08; C2.3). `region_request()` warns once per process with a `FutureWarning`: unlike `DeprecationWarning`, Python shows it by default, and the warning is raised inside the package, not in the user's cell. Setting `cfg.wilayah` together with either new field stops with BAD_ARG. The release after removes it.
 - **Resets:** `cfg` is global and outlives each run, so every caller that sets a region sets all three fields and leaves the unused ones `None`. That covers `Main.create_map` (A1), the notebook (N1), and `stress.random_config` (C2b, which today writes only `cfg.wilayah`). Tests cover a legacy run followed by a new-field run, and the reverse.
 - Each name is matched only against its own column: `provinsi` against `PROVINSI`, `kabupaten` against `KABUPATEN`.
 
@@ -388,7 +388,8 @@ C2.3 **Loading.**
   - a matched name selects every row with that name;
   - a name that is both a province and a district resolves as the province.
 
-  These legacy rules don't change; the fix for their faults is the new fields.
+  - **Ties stop the run** (user, 2026-12-08). In either fuzzy step of `flexible_match` (the plain query, then the prefixed one), when two or more names share the top score at or above 80, the legacy resolver stops with `ERROR create_map BAD_ARG: "Pangkep" matches several kabupaten equally (A, B, C) | fix: use --kabupaten with the full name`, the tied names in alphabetical order. The package raises `ValueError` with the same text. Today `extractBests(limit=1)` hides the tie, so the check scores every choice and compares the top scores. Exact matches, prefix matches and untied fuzzy matches are unchanged. Test: "Pangkep" and "Sorong Selatan" stop with BAD_ARG under several `PYTHONHASHSEED` values; a non-tied fuzzy name still resolves as today.
+  - Otherwise these legacy rules don't change; the fix for their other faults is the new fields.
 - **`load_basemap()`:**
   - **`shp_main`:** the requested districts' rows, concatenated and then sorted by `src_order`, with the original index restored. It equals today's `idkab[idkab[kolom].isin(found)]` in rows, order, index, attributes and XY.
   - **Grey neighbours:** chosen with **today's filter**, on the index's full-detail bounding boxes (district box within 2 deg of the requested districts). Their geometry is then taken from the grey file, in `src_order`. Filtering on the simplified shapes could drop a district that only just reaches the margin.
@@ -545,7 +546,7 @@ Who does what:
 
 Settled 2026-12-07:
 - Names: the command and the function are both `create_map`, with underscores and no hyphen alias. The old drawer becomes `draw_map`, with `draw_scatter_map` beside it.
-- A region is required: `--provinsi` and/or `--kabupaten`, each matched exactly against its own column (after cleaning and an alias table), with fuzzy matching only in error suggestions. `cfg.wilayah` stays one release as a deprecated path with today's rules. The notebook picks regions from lists. Details in "Region selection".
+- A region is required: `--provinsi` and/or `--kabupaten`, each matched exactly against its own column (after cleaning and an alias table), with fuzzy matching only in error suggestions. `cfg.wilayah` stays one release as a deprecated path with today's rules, except that a fuzzy-score tie stops the run (2026-12-08). The notebook picks regions from lists. Details in "Region selection".
 - The env is `work`.
 - The notebook moves onto the package (Phase N) and drops Google Drive and the sign-in step.
 - Bias follows the depth switch (A5).
