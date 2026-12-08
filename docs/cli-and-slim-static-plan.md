@@ -498,6 +498,11 @@ Who does what:
    - A2 is a Codex build. It owns `pyproject.toml`, `Main/cli.py` and `Main/run.py` in wave 3b, and calls C2b's `resolve_region`/`list_regions` directly; no stub.
    - A5 is a small edit by a sonnet agent, with the Bias renders checked by Claude. It is the only wave 3b job that writes `processors.py`.
    - After the merge: the CLI integration run over all fixtures (A3).
+   - **Early Colab check** (user, 2026-12-08), before wave 4 starts. A fresh Colab VM, started through the `colab` CLI, installs `git+...@cli-slim-static`. It then runs one map per data channel (raster, probabilistic, verification, HTH scatter) for Papua Barat + Papua Barat Daya through `Main.create_map`. The VM gets the needed district files, the grey file and `hgt_v2.tif` uploaded, and `CREATE_MAP_IDW_DATA_BASE` points at them, because `data-v2` isn't published yet.
+     - **What it catches:** clashes with Colab's preinstalled packages and Python version, and the `/content/static_data` cache path.
+     - **Record:** the Colab Python and package versions, and the run result.
+     - **Output check:** the maps are checked for rows and counts against the same run on this PC; pixels aren't compared, since font and library versions can differ.
+     - **On failure:** a failure here goes back to the job that owns the file before wave 4 starts.
 4. **Wave 4, in parallel:** D2b, A4 and N1.
    - D2b is a Codex build.
    - A4: Codex drafts the README wording, and Claude checks it.
@@ -505,10 +510,18 @@ Who does what:
 5. **Final, in sequence:**
    1. The P0 checker on every fixture against the merged branch.
    2. The installed-package test: fresh env, empty cache, no network beyond the local asset folder, with a full map run, fonts included.
-   3. Upload the data release (user's go-ahead), then a cold run against the real URLs.
+   3. Upload the data release (user's go-ahead), then a cold run against the real URLs. The run happens twice:
+      - on this PC;
+      - on a fresh Colab VM through the `colab` CLI, which starts with no cache at all. It records the bytes downloaded for Raja Ampat and for Papua Barat + Papua Barat Daya, and confirms the checksums pass.
    4. Bump the version in both places (`pyproject.toml:7`, `Main/__init__.py:14`), commit, and tag `v1.2` on that commit (user's go-ahead).
-   5. The notebook's fresh Colab run against `@v1.2`.
-   6. A smoke run of the previous release (`@v1.1`) against the old assets, to confirm older installs still work.
+   5. The notebook's fresh Colab run against `@v1.2`, in two parts:
+      - **Scripted run on a Colab VM** (`colab` CLI): the notebook's code cells with the form values set and the input files uploaded to `/content`. Covers every map type in the fixtures and the Word and CSV outputs. The output files are downloaded and checked against the same run on this PC, by rows and counts. Repeatable at every later release.
+      - **A short manual run** in the Colab UI: the upload widget and the forms, which the CLI can't drive.
+   6. A smoke run of the previous release (`@v1.1`) against the old assets, on a fresh Colab VM through the `colab` CLI, to confirm older installs still work.
+   - **Colab CLI facts:**
+     - the `colab` CLI runs from the WSL workshop only (the `colab` skill);
+     - the free tier allows two runtimes at a time, each stopping after about 90 minutes idle;
+     - the BMKG files may be sent to the VM.
 
 ### Reviews in parallel
 
