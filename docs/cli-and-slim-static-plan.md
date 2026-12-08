@@ -22,7 +22,8 @@ Status (2026-12-07): plan only; nothing built. Revised after two Codex reviews t
 | What | Must hold | Why |
 |---|---|---|
 | Rows kept by the region clip (`clip_points_to_region`, `intersects`, so boundary points included) | **Exact**, same rows | Feeds verification metrics and exported CSV |
-| District matches of the counting join (`sjoin within`, `map_creation.py:545`, `:694`), every match row counted | **Exact**, same rows, multiplicity and order | Feeds `count_points`, narration percentages, Word tables, CSV row order |
+| District matches of the counting join (`sjoin within`, `map_creation.py:545`, `:694`), every match row counted | **Exact**, same rows and multiplicity; order exact except in the CSV (next row) | Feeds `count_points`, narration percentages, Word tables |
+| CSV row order (user, 2026-12-08) | The input file's row order, on every platform. The P0 checker compares CSV rows by content and count, order ignored | `main` wrote STRtree order, which differs between Windows and Linux (`8872054`) |
 | Province/district category counts, PC/HSS/PSS, CSV rows, Word table contents | **Exact** | Numbers people rely on |
 | Which districts a `provinsi`/`kabupaten` request selects | **Exact**, by the rules in "Region selection": a name either resolves to one region or the run stops | Changes every number above |
 | Which districts a legacy `cfg.wilayah` request selects | **Exact**, today's `flexible_match` rules (C2.3), except fuzzy-score ties, which pick at random today (hash seed) and now stop the run | Old notebooks must keep their maps; a tied name never gave a reliable map |
@@ -279,7 +280,7 @@ The package now supplies all of those files itself, so N1 drops the Drive connec
 
 **Package lacks:**
 - A multi-map loop over map types, scales and months. The CLI (A2) covers it; the notebook keeps its own loop until then, or calls `create_map` per item.
-- The January rule: `year_ver = year - 1`, `month_ver = 12` when `month == 1`. In the package the version period is always set by the caller. The package doesn't derive it, so the notebook would pass it per item, or the rule becomes a documented default. This changes which period gets verified, so it needs the user's call.
+- The January rule: `year_ver = year - 1`, `month_ver = 12` when `month == 1`. In the package the version period is always set by the caller. **Decided (user, 2026-12-08): dropped.** The version comes from the file name when the resolver detects it; for free-named files, the form's `year_ver`/`month_ver`/`dasarian_ver` are used as typed, the same as the CLI. No January override.
 - Qualitative verification is reachable only through `cfg.verif_mode`; the notebook's `get_verif_qual` was dead code, so nothing is lost.
 - Everything else in the notebook has an equivalent in `Main/`.
 
@@ -508,6 +509,11 @@ Who does what:
      - **Record:** the Colab Python and package versions, and the run result.
      - **Output check:** the maps are checked for rows and counts against the same run on this PC; pixels aren't compared, since font and library versions can differ.
      - **On failure:** a failure here goes back to the job that owns the file before wave 4 starts.
+   - **Result (2026-12-08):** the data matched this PC, and three fixes landed before wave 4 (`8872054`):
+     - `files.download` and `display()` run only inside a notebook kernel (`config.in_notebook_kernel`), so `create_map --csv`/`--word` work on Colab;
+     - `rioxarray>=0.13.0,<0.21`, because 0.21 and later make pip change Colab's preinstalled xarray and pandas; rerun the install check on each new Colab image;
+     - CSV rows follow the input file (Tolerances).
+   - **Timing (manual notebook runs, fresh runtimes):** six maps took 166 s on the first batch on the branch, against 177 s on `main`; the second batch took 143 s against 145 s. On `main`, `savefig` at 200 dpi takes most of each map (about 60 s of the 80 s probabilistic map). Speed work is set aside for now.
 4. **Wave 4, in parallel:** D2b, A4 and N1.
    - D2b is a Codex build.
    - A4: Codex drafts the README wording, and Claude checks it.
