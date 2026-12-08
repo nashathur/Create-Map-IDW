@@ -11,7 +11,7 @@ from .config import cfg, CACHE_DIR, is_colab, in_notebook_kernel
 from .upload import upload_files
 from .status import update as status_update
 
-__version__ = "1.0.0"
+__version__ = "1.2.0"
 
 
 # ── Lazy attribute access (PEP 562) ──────────────────────────────────────────
