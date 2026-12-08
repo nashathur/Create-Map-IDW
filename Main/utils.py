@@ -316,9 +316,14 @@ def dasarian_romawi(number):
     das_romawi = {1: 'I', 2: 'II', 3: 'III'}
     return das_romawi[number]
 
-def dasarian_to_date(dasarian):
-    dasarian_date = {1: '11', 2: '21', 3: '1'}
-    return dasarian_date[dasarian]
+def dasarian_update_date(dasarian, month, year):
+    """The HTH 'Update' date: the day after the dasarian ends ('11 Januari 2026',
+    '21 Januari 2026'); dasarian III rolls to the 1st of the next month, and
+    December's into January of the next year ('1 Januari 2027')."""
+    if dasarian == 3:
+        month, year = (1, year + 1) if month == 12 else (month + 1, year)
+    day = {1: 11, 2: 21, 3: 1}[dasarian]
+    return f"{day} {number_to_bulan(month)} {year}"
 # =============================================================================
 # METRICS
 # =============================================================================

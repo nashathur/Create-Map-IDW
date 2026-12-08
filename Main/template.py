@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .config import cfg, CACHE_DIR, in_notebook_kernel
 from .static import PACKAGED_ASSETS, _get_template_filename, asset_file, font_path, redownload
-from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasarian_to_date
+from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasarian_update_date
 from .status import update as status_update
 
 
@@ -334,7 +334,7 @@ def _draw_hth_text(draw, plot_data, text_x):
         "MONITORING OF CONSECUTIVE NO RAIN DAYS",
         nama_wilayah.upper(),
     ]
-    update_line = f"Update: {dasarian_to_date(dasarian_ver)} {number_to_bulan(month_ver)} {year_ver}"
+    update_line = f"Update: {dasarian_update_date(dasarian_ver, month_ver, year_ver)}"
 
     PANEL_WIDTH = 996
     TEXT_PADDING = 40
