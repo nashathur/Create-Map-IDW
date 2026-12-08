@@ -5,47 +5,248 @@ Image template loading and overlay composition.
 
 import os
 import io
+import re
 from datetime import datetime
+from functools import lru_cache
+from importlib.resources import files
 
 import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
 
 from .config import cfg, CACHE_DIR, in_notebook_kernel
-from .static import PACKAGED_ASSETS, asset_file, font_path, redownload
+from .static import PACKAGED_ASSETS, _get_template_filename, asset_file, font_path, redownload
 from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasarian_to_date
 from .status import update as status_update
 
 
-# Station-name line under the BMKG logo, per template (pixels of the 3506x2481 template).
-# box: area cleared before drawing (blank in the current templates; also wipes the
-# printed name in older cached copies). x, baseline: centre and baseline of the text.
-# size: Arial Bold size matching the original lettering; it shrinks to fit max_width.
-_STD_LABEL = {'box': (2480, 716, 3420, 758), 'x': 2936, 'baseline': 750, 'size': 35, 'max_width': 900}
-STATION_LABEL_LAYOUT = {
-    'template_ch_bulanan.png': _STD_LABEL,
-    'template_ch_das.png': _STD_LABEL,
-    'template_sh.png': _STD_LABEL,
-    'template_verifikasi.png': _STD_LABEL,
-    'template_hth.png': {'box': (2480, 700, 3430, 742), 'x': 2967, 'baseline': 735, 'size': 31, 'max_width': 910},
-    'template_spi.png': {'box': (2460, 832, 3420, 890), 'x': 2938, 'baseline': 875, 'size': 44, 'max_width': 920},
-    'template_probabilistik.png': {'box': (100, 2368, 1540, 2418), 'x': 805, 'baseline': 2407, 'size': 39, 'max_width': 1400},
+# Header block under the BMKG logo: the agency line and the station name, drawn
+# together (plan D3). Measured 2026-12-08 from each 3506x2481 PNG (dark ink = any
+# RGB channel below 250):
+# - area: free space for the block. x: panel inner edges +/- 20 px; y0: BMKG
+#   lettering bottom + 12 px; y1: top of the panel border below - 3 px.
+# - x: centre of every line (today's station-name centre).
+# - agency_size / agency_baseline: Liberation Sans Bold size nearest the baked
+#   Arial line's width, and that line's ink bottom.
+# - name_size / name_baseline: today's station-name size and baseline.
+# - gap: ink gap from the agency line to the name's cap top in today's look.
+# - logo_height: ink height of the BMKG logo baked into the template before it
+#   was erased; the drawn logo stays within LOGO_RANGE of it (see layout_logo).
+HEADER_LAYOUT = {
+    'template_ch_bulanan.png': {
+        'area': (2466, 657, 3413, 777), 'x': 2936,
+        'agency_size': 35, 'agency_baseline': 709,
+        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
+    },
+    'template_ch_das.png': {
+        'area': (2466, 657, 3413, 777), 'x': 2936,
+        'agency_size': 35, 'agency_baseline': 709,
+        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
+    },
+    'template_sh.png': {
+        'area': (2466, 657, 3413, 777), 'x': 2936,
+        'agency_size': 35, 'agency_baseline': 709,
+        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
+    },
+    'template_verifikasi.png': {
+        'area': (2466, 657, 3413, 777), 'x': 2936,
+        'agency_size': 35, 'agency_baseline': 709,
+        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
+    },
+    'template_probabilistik.png': {
+        'area': (74, 2307, 1569, 2423), 'x': 805,
+        'agency_size': 39, 'agency_baseline': 2364,
+        'name_size': 39, 'name_baseline': 2407, 'gap': 16, 'logo_height': 195,
+    },
+    'template_hth.png': {
+        'area': (2472, 644, 3432, 741), 'x': 2967,
+        'agency_size': 32, 'agency_baseline': 695,
+        'name_size': 31, 'name_baseline': 735, 'gap': 19, 'logo_height': 256,
+    },
+    'template_spi.png': {
+        'area': (2465, 783, 3408, 903), 'x': 2938,
+        'agency_size': 35, 'agency_baseline': 828,
+        'name_size': 44, 'name_baseline': 875, 'gap': 17, 'logo_height': 252,
+    },
 }
+
+NAME_MIN = 12          # smallest station-name size; a name wider than that is clipped to the area
+LINE_GAP_RATIO = 0.3   # gap between the two name lines, as a share of the name size
+_AGENCY_TEXT = 'BADAN METEOROLOGI KLIMATOLOGI DAN GEOFISIKA'
+_DESCENDERS = 'QJ,;()'  # deepest ink below the baseline in an uppercase name
+# BMKG logo (Main/assets/logo/logo_bmkg.png: Wikimedia Commons "Logo BMKG (2010).png",
+# public domain, by BMKG), drawn between the map title and the header block.
+LOGO_PAD = 36     # gap from the logo to the title above and the header block below
+LOGO_RANGE = 0.2  # the logo's height stays within +/- this share of logo_height
+
+
+@lru_cache(maxsize=None)
+def _header_font(size):
+    return ImageFont.truetype(font_path('bold'), size=size)
+
+
+def _header_line(text, size, x, baseline):
+    left, top, right, bottom = _header_font(size).getbbox(text, anchor='ms')
+    return {'text': text, 'size': size, 'x': x, 'baseline': baseline,
+            'bbox': (x + left, baseline + top, x + right, baseline + bottom)}
+
+
+def _header_width(text, size):
+    left, _, right, _ = _header_font(size).getbbox(text, anchor='ms')
+    return right - left
+
+
+def _cap_height(size):
+    return -_header_font(size).getbbox('H', anchor='ms')[1]
+
+
+def _descent(size):
+    return max(0, _header_font(size).getbbox(_DESCENDERS, anchor='ms')[3])
+
+
+@lru_cache(maxsize=None)
+def header_slots(template_filename):
+    """The two predefined layouts of a template's header block.
+
+    'two': agency line + one name line (today's look); baselines (agency, name).
+    The name baseline moves up only if a descender would leave the area.
+    'three': agency line moved up + two name lines; baselines (agency, name 1,
+    name 2) and the largest name size, at most today's, whose three lines fit
+    the area's height with the block on the area's bottom edge.
+    """
+    layout = HEADER_LAYOUT[template_filename]
+    _, y0, _, y1 = layout['area']
+    agency_size, size = layout['agency_size'], layout['name_size']
+    two = (layout['agency_baseline'],
+           min(layout['name_baseline'], y1 - _descent(size)))
+    for s in range(size, NAME_MIN - 1, -1):
+        cap = _cap_height(s)
+        name_gap = round(LINE_GAP_RATIO * s)
+        name2 = y1 - _descent(s)
+        slack = (name2 - 2 * cap - name_gap - layout['gap'] - _cap_height(agency_size)) - y0
+        if slack >= 0:
+            # Spare height widens the gap between the name lines, up to the agency
+            # gap, so the three lines are evenly spaced; the rest stays on top.
+            name_gap += min(slack, max(0, layout['gap'] - name_gap))
+            name1 = name2 - cap - name_gap
+            agency = name1 - cap - layout['gap']
+            return {'two': two, 'three': (agency, name1, name2), 'three_size': s}
+    raise ValueError(f"{template_filename}: header area too small for three lines")
+
+
+def _fit_size(texts, start, width):
+    """Largest size from start down to NAME_MIN at which every text fits width."""
+    for s in range(start, NAME_MIN - 1, -1):
+        if all(_header_width(t, s) <= width for t in texts):
+            return s
+    return NAME_MIN
+
+
+def layout_header(template_filename, name) -> list[dict]:
+    """Lines of the header block, top to bottom, with their ink bboxes.
+
+    Pure: reads no config and draws nothing. A name that fits one line at
+    today's size uses the two-line layout as today; a longer one splits at the
+    most even word break into the three-line layout, unless one shrunk line
+    would be at least as large. Empty: the agency line alone, as today.
+    """
+    layout = HEADER_LAYOUT.get(template_filename)
+    if layout is None:
+        return []
+    name = re.sub(r'\s+', ' ', str(name).strip().upper())
+    slots = header_slots(template_filename)
+    x, agency_size = layout['x'], layout['agency_size']
+    area_x0, _, area_x1, _ = layout['area']
+    width = 2 * min(x - area_x0, area_x1 - x)  # lines are centred on x
+    agency_two, name_two = slots['two']
+    if not name:
+        return [_header_line(_AGENCY_TEXT, agency_size, x, agency_two)]
+
+    one_size = _fit_size([name], layout['name_size'], width)
+    words = name.split(' ')
+    if one_size < layout['name_size'] and len(words) > 1:
+        halves = min(
+            ([' '.join(words[:i]), ' '.join(words[i:])] for i in range(1, len(words))),
+            key=lambda h: max(_header_width(t, layout['name_size']) for t in h))
+        two_size = _fit_size(halves, slots['three_size'], width)
+        if two_size > one_size:
+            agency, name1, name2 = slots['three']
+            return [_header_line(_AGENCY_TEXT, agency_size, x, agency),
+                    _header_line(halves[0], two_size, x, name1),
+                    _header_line(halves[1], two_size, x, name2)]
+    return [_header_line(_AGENCY_TEXT, agency_size, x, agency_two),
+            _header_line(name, one_size, x, name_two)]
 
 
 def draw_station_label(image, template_filename, text=None):
-    """Draw the station name (uppercased) into the template's label space."""
-    layout = STATION_LABEL_LAYOUT.get(template_filename)
+    """Draw the agency line and station name as one block in the template header.
+
+    The area is cleared first (this also wipes the baked lines of older cached
+    templates), and the block is drawn on a canvas the size of the area, so no
+    ink can land outside it, even for a name too long to fit at NAME_MIN.
+    """
+    layout = HEADER_LAYOUT.get(template_filename)
     if layout is None:
         return image
-    text = str(cfg.nama_stasiun if text is None else text).strip().upper()
-    draw = ImageDraw.Draw(image)
-    draw.rectangle(layout['box'], fill='white')
-    if text:
-        font = _get_scaled_font(text, font_path('bold'), layout['max_width'],
-                                min_size=12, max_size=layout['size'])
-        draw.text((layout['x'], layout['baseline']), text, fill='black', font=font, anchor='ms')
+    text = cfg.nama_stasiun if text is None else text
+    x0, y0, x1, y1 = layout['area']
+    canvas = Image.new('RGB', (x1 - x0 + 1, y1 - y0 + 1), 'white')
+    draw = ImageDraw.Draw(canvas)
+    for line in layout_header(template_filename, text):
+        draw.text((line['x'] - x0, line['baseline'] - y0), line['text'], fill='black',
+                  font=_header_font(line['size']), anchor='ms')
+    image.paste(canvas, (x0, y0))
     return image
+
+
+@lru_cache(maxsize=1)
+def _logo():
+    """The packaged BMKG logo, RGBA, cropped to its ink."""
+    data = (files('Main') / 'assets' / 'logo' / 'logo_bmkg.png').read_bytes()
+    logo = Image.open(io.BytesIO(data)).convert('RGBA')
+    return logo.crop(logo.getchannel('A').getbbox())
+
+
+def layout_logo(template_filename, title_bottom, name):
+    """Box (left, top, right, bottom) of the BMKG logo, or None for an unknown template.
+
+    Pure. The logo is centred on the header block's x and in the band between
+    the title's ink bottom and the header block's top. Its height fills the band
+    less LOGO_PAD on each side, kept within LOGO_RANGE of the template's baked
+    logo height, so a 3-line station name or a short title moves and resizes it.
+    """
+    layout = HEADER_LAYOUT.get(template_filename)
+    if layout is None:
+        return None
+    block_top = layout_header(template_filename, name)[0]['bbox'][1]
+    base = layout['logo_height']
+    height = min(max(block_top - title_bottom - 2 * LOGO_PAD, round(base * (1 - LOGO_RANGE))),
+                 round(base * (1 + LOGO_RANGE)))
+    logo_w, logo_h = _logo().size
+    width = round(height * logo_w / logo_h)
+    top = round((title_bottom + block_top - height) / 2)
+    left = layout['x'] - width // 2
+    return (left, top, left + width, top + height)
+
+
+def draw_logo(image, template_filename, title_bottom, name=None):
+    """Draw the BMKG logo between the title and the header block (see layout_logo)."""
+    box = layout_logo(template_filename, title_bottom,
+                      cfg.nama_stasiun if name is None else name)
+    if box is None:
+        return image
+    left, top, right, bottom = box
+    logo = _logo().resize((right - left, bottom - top), Image.LANCZOS)
+    image.paste(logo, (left, top), logo)
+    return image
+
+
+def _draw_centered(draw, x, y, text, font, fill='black'):
+    """Draw text centred on x with its bbox height centred on y; return its ink bottom (0 if empty)."""
+    bbox = draw.textbbox((0, 0), text, font=font)
+    position = (x - (bbox[2] - bbox[0]) // 2, y - (bbox[3] - bbox[1]) // 2)
+    draw.text(position, text, fill=fill, font=font)
+    return draw.textbbox(position, text, font=font)[3] if text else 0
 
 
 def image_template():
@@ -119,7 +320,7 @@ def _get_scaled_font(text, font_path_str, max_width, min_size=24, max_size=40):
     return font
 
 def _draw_hth_text(draw, plot_data, text_x):
-    """Draw HTH-specific title text on the right panel."""
+    """Draw HTH-specific title text on the right panel; return the title's ink bottom."""
     month = plot_data['month']
     year = plot_data['year']
     dasarian_ver = plot_data['dasarian_ver']
@@ -150,21 +351,18 @@ def _draw_hth_text(draw, plot_data, text_x):
     spacing = 50
 
     def draw_centered(y, text, font, fill='black'):
-        bbox = draw.textbbox((0, 0), text, font=font)
-        tw = bbox[2] - bbox[0]
-        th = bbox[3] - bbox[1]
-        draw.text((text_x - tw // 2, y - th // 2), text, fill=fill, font=font)
+        return _draw_centered(draw, text_x, y, text, font, fill)
 
-    for i, line in enumerate(title_lines):
-        draw_centered(text_y_start + i * spacing, line, fonts_title[i])
-
-    draw_centered(
+    bottoms = [draw_centered(text_y_start + i * spacing, line, fonts_title[i])
+               for i, line in enumerate(title_lines)]
+    bottoms.append(draw_centered(
         text_y_start + len(title_lines) * spacing + 15,
         update_line, font_update, fill='blue'
-    )
+    ))
+    return max(bottoms)
 
 def _draw_spi_text(draw, plot_data, text_x, text_y, spacing):
-    """Draw SPI map title text (6 rows).
+    """Draw SPI map title text (6 rows); return the title's ink bottom.
 
     Row 1: PETA <PRAKIRAAN|ANALISIS>
     Row 2: STANDARDIZED PRECIPITATION INDEX (SPI)
@@ -197,20 +395,20 @@ def _draw_spi_text(draw, plot_data, text_x, text_y, spacing):
     font_wilayah = _get_scaled_font(subtitle_wilayah, font_path('bold'), max_width=max_width, min_size=24, max_size=40)
 
     def draw_centered(y, text, font, fill='black'):
-        bbox = draw.textbbox((0, 0), text, font=font)
-        tw = bbox[2] - bbox[0]
-        draw.text((text_x - tw // 2, y - (bbox[3] - bbox[1]) // 2), text, fill=fill, font=font)
+        return _draw_centered(draw, text_x, y, text, font, fill)
 
-    draw_centered(text_y, title, font_title)
-    draw_centered(text_y + spacing, line_spi_en, font_spi_en)
-    draw_centered(text_y + spacing * 2, line_spi_id, font_spi_id)
-    draw_centered(text_y + spacing * 3, line_skala, font_skala)
-    draw_centered(text_y + spacing * 4, line_periode, font_periode)
-    draw_centered(text_y + spacing * 5, subtitle_wilayah, font_wilayah)
+    return max(
+        draw_centered(text_y, title, font_title),
+        draw_centered(text_y + spacing, line_spi_en, font_spi_en),
+        draw_centered(text_y + spacing * 2, line_spi_id, font_spi_id),
+        draw_centered(text_y + spacing * 3, line_skala, font_skala),
+        draw_centered(text_y + spacing * 4, line_periode, font_periode),
+        draw_centered(text_y + spacing * 5, subtitle_wilayah, font_wilayah),
+    )
 
 
 def _draw_default_text(draw, plot_data, text_x, text_y, spacing):
-    """Draw standard map title text (Prakiraan, Analisis, etc.)."""
+    """Draw standard map title text (Prakiraan, Analisis, etc.); return the title's ink bottom."""
     peta = plot_data['peta']
     tipe = plot_data['tipe']
     skala = plot_data['skala']
@@ -254,14 +452,14 @@ def _draw_default_text(draw, plot_data, text_x, text_y, spacing):
         min_size=24, max_size=40)
 
     def draw_centered(y, text, font, fill='black'):
-        bbox = draw.textbbox((0, 0), text, font=font)
-        tw = bbox[2] - bbox[0]
-        draw.text((text_x - tw // 2, y - (bbox[3] - bbox[1]) // 2), text, fill=fill, font=font)
+        return _draw_centered(draw, text_x, y, text, font, fill)
 
-    draw_centered(text_y, title.upper(), font_title)
-    draw_centered(text_y + spacing, subtitle.upper(), font_subtitle)
-    draw_centered(text_y + spacing * 2, subtitle_wilayah, font_wilayah)
-    draw_centered(text_y + int(spacing * 2.8), subtitle_versi, font_versi, fill='blue')
+    return max(
+        draw_centered(text_y, title.upper(), font_title),
+        draw_centered(text_y + spacing, subtitle.upper(), font_subtitle),
+        draw_centered(text_y + spacing * 2, subtitle_wilayah, font_wilayah),
+        draw_centered(text_y + int(spacing * 2.8), subtitle_versi, font_versi, fill='blue'),
+    )
 
 
 def overlay_image(plot_data):
@@ -372,27 +570,28 @@ def overlay_image(plot_data):
 
     if peta == 'HTH':
         text_x = 2950
-        _draw_hth_text(draw, {
+        title_bottom = _draw_hth_text(draw, {
             'year': year, 'month': month,
             'dasarian_ver': dasarian_ver, 'month_ver': month_ver, 'year_ver': year_ver,
             'nama_wilayah': nama_wilayah,
         }, text_x)
     elif peta == 'Probabilistik':
-        _draw_default_text(draw, {
+        title_bottom = _draw_default_text(draw, {
             'peta': peta, 'tipe': tipe, 'skala': skala, 'year': year, 'month': month,
             'dasarian': dasarian, 'dasarian_ver': dasarian_ver,
             'month_ver': month_ver, 'year_ver': year_ver, 'nama_wilayah': nama_wilayah,
         }, text_x=822, text_y=1916, spacing=55)
     elif jenis == 'SPI':
-        _draw_spi_text(draw, {
+        title_bottom = _draw_spi_text(draw, {
             'peta': peta, 'month': month, 'year': year, 'nama_wilayah': nama_wilayah,
         }, text_x=2940, text_y=172, spacing=60)
     else:
-        _draw_default_text(draw, {
+        title_bottom = _draw_default_text(draw, {
             'peta': peta, 'tipe': tipe, 'skala': skala, 'year': year, 'month': month,
             'dasarian': dasarian, 'dasarian_ver': dasarian_ver,
             'month_ver': month_ver, 'year_ver': year_ver, 'nama_wilayah': nama_wilayah,
         }, text_x=2940, text_y=172, spacing=60)
+    draw_logo(new_image, _get_template_filename(peta, tipe, skala), title_bottom)
 
     status_update("Text overlays complete")
 

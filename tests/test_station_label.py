@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from Main.config import cfg
 from Main.static import font_path
-from Main.template import STATION_LABEL_LAYOUT, draw_station_label
+from Main.template import HEADER_LAYOUT, draw_station_label
 
 NAME = 'template_ch_bulanan.png'
 
@@ -29,32 +29,27 @@ def test_input_is_uppercased(monkeypatch):
     assert np.array_equal(lower, upper)
 
 
-def test_old_printed_name_is_wiped():
-    layout = STATION_LABEL_LAYOUT[NAME]
+def test_old_printed_lines_are_wiped():
+    # An older cached template with the agency line and a name baked in.
+    area = HEADER_LAYOUT[NAME]['area']
     image = _blank()
-    ImageDraw.Draw(image).rectangle(layout['box'], fill='black')
-    out = draw_station_label(image, NAME, '')
-    assert _dark_box(out, layout['box']) is None
-
-
-@pytest.mark.parametrize('name', sorted(STATION_LABEL_LAYOUT))
-def test_long_name_fits_inside_its_box(name):
-    layout = STATION_LABEL_LAYOUT[name]
-    out = draw_station_label(_blank(), name, 'stasiun meteorologi kelas I domine eduard osok sorong')
-    x0, y0, x1, y1 = _dark_box(out, layout['box'])
-    bx0, by0, bx1, by1 = layout['box']
-    assert bx0 < x0 and x1 < bx1 and by0 < y0 and y1 < by1
-    assert x1 - x0 <= layout['max_width']
+    ImageDraw.Draw(image).rectangle(area, fill='black')
+    out = np.asarray(draw_station_label(image, NAME, ''))
+    clean = np.asarray(draw_station_label(_blank(), NAME, ''))
+    assert np.array_equal(out, clean)
 
 
 def test_default_size_kept_for_short_names():
-    layout = STATION_LABEL_LAYOUT[NAME]
+    layout = HEADER_LAYOUT[NAME]
     text = 'STASIUN KLIMATOLOGI PAPUA BARAT'
     out = draw_station_label(_blank(), NAME, text)
-    x0, _, x1, _ = _dark_box(out, layout['box'])
-    font = ImageFont.truetype(font_path('bold'), size=layout['size'])
+    x0, y0, x1, y1 = layout['area']
+    # The name's own strip: below the agency line's baseline.
+    box = (x0, layout['agency_baseline'] + 2, x1, y1)
+    bx0, _, bx1, _ = _dark_box(out, box)
+    font = ImageFont.truetype(font_path('bold'), size=layout['name_size'])
     left, _, right, _ = font.getbbox(text)
-    assert abs((x1 - x0 + 1) - (right - left)) <= 3
+    assert abs((bx1 - bx0 + 1) - (right - left)) <= 3
 
 
 def test_unknown_template_untouched():

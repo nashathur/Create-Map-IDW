@@ -15,18 +15,25 @@ from Main.config import cfg
 from Main.static import PACKAGED_ASSETS, asset_file
 
 
+# The seven templates differ from the release copies since D3 (agency line and BMKG
+# logo erased; template.draw_station_label and template.draw_logo draw them); the rest match.
 ASSET_HASHES = {
-    'template_ch_bulanan.png': '90c9026d44822df7bf98cdca1e90053be21c03ec9bc840e5b73106e6354116af',
-    'template_ch_das.png': '88e2ea7f84cd5a5d3d587d3ff8d3963d13d4f21220eca7249245e05859e81902',
-    'template_sh.png': 'b9e9004fa25b337f5c3972b9a37f03f2d8bbb1d595c1962adb4122e80b32cd04',
-    'template_verifikasi.png': 'e66893abf953351fb77063f6788fef5964beb2dbd3f9679e0d476fe1bdaa529b',
-    'template_probabilistik.png': '1fd6388b174656e90cb6662e565da0209f6767f2937055486291261cdd666fd0',
-    'template_hth.png': 'e15c02e3d30d9620d0422eaf4bf94f642082de806b175719f3da37901a55f7c1',
-    'template_spi.png': 'a6d127f4c7b7803fe9f6406ad109c88882426566f8f2c5e04c920cdda0a885b6',
+    'template_ch_bulanan.png': '2d7ddb7a65e97d22ca927b977490bd7fe99181868f3dae52c0f6727c0d33e6a4',
+    'template_ch_das.png': 'fb722f6da0ed69dab7380e1d095c721b1bc8278d5afe2217f401eb4df7ab583a',
+    'template_sh.png': '9fd59d87e43b8afe8de12a96c89f2cea0f86feaa334a04628b8c54db1faccb1b',
+    'template_verifikasi.png': '6f68fa59916d96eeb9bb816124dd0b1db08120efc511c4af07d9b49f7793cc68',
+    'template_probabilistik.png': '984987423cb04353c414ad5e5514bff7978bb15d306b1a48cdacb6490d8d484b',
+    'template_hth.png': '42b6c84e6ba2a3c8719a8a48d1195329c63161587bdd98ba430a6da150023e3f',
+    'template_spi.png': 'd274556db51fa09199a6fe3c688b00acf4eb9d8dd17e4860ec5d7d91f7130d3d',
     'template_doc.docx': '908b21a091a173cf5677ef7370f6c8df87234e0796f10e40694860a0559b4880',
     'DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx': '51581f7181c4e444fff3c3c0eb6187f7922878bd9258fc82c15b247ef409e022',
     'idkab_v2_index.json': '921605942a4b14f6e96dbc7b62be03e62eb5fc3e3a4d5b1074e8e69f6962108f',
     'region_aliases.json': '01a3388ac6a20ca4562d64b03cbfb36ffde3f00b0f50b7da5e5f75a5cdcc991c',
+}
+
+# Wikimedia Commons "Logo BMKG (2010).png" (public domain), byte-exact.
+LOGO_HASHES = {
+    'logo_bmkg.png': '559be557a0867f01ebf3d7edc308c7dae864f640f1bca32b2ff7f9fa7e9be5e4',
 }
 
 FONT_HASHES = {
@@ -134,10 +141,11 @@ def test_sdist_and_wheel_install_load_assets_offline(tmp_path):
                             for member in archive.getmembers()
                             if member.isfile() and '/Main/assets/' in member.name}
             sdist_names = {member.name.replace('\\', '/') for member in archive.getmembers() if member.isfile()}
-        expected_assets = ASSET_HASHES | FONT_HASHES
+        expected_assets = ASSET_HASHES | FONT_HASHES | LOGO_HASHES
         assert set(wheel_assets) == set(expected_assets)
         assert set(sdist_assets) == set(expected_assets)
         assert {f'Main/assets/fonts/{name}' for name in FONT_HASHES} <= wheel_names
+        assert {f'Main/assets/logo/{name}' for name in LOGO_HASHES} <= wheel_names
         assert all(any(name.endswith(f'/Main/assets/fonts/{font}') for name in sdist_names)
                    for font in FONT_HASHES)
         assert {'idkab_v2_index.json', 'region_aliases.json'} <= set(wheel_assets)
@@ -193,6 +201,7 @@ for style, digest in font_hashes.items():
     font = pathlib.Path(font_path(style)).resolve()
     font.relative_to(pathlib.Path(sys.prefix).resolve())
     assert hashlib.sha256(font.read_bytes()).hexdigest() == digest
+assert template._logo().size == (242, 300)
 assert list(pathlib.Path(__import__("os").environ["CREATE_MAP_IDW_CACHE_DIR"]).iterdir()) == []
 '''
         env = os.environ.copy()
