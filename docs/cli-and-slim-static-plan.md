@@ -194,7 +194,12 @@ A2. **`Main/cli.py`** (argparse) plus `[project.scripts] create_map = "Main.cli:
 - **Options:** `--station`, `--out DIR`, `--png-only`, `--no-depth`, `--word`, `--csv`, `--verif-mode`.
 - **Combinations that can't work** stop with BAD_ARG (exit 2) before anything runs. `runner.py:150-152` disables these silently today:
   - `--word` with `--png-only`;
-  - `--word` for a Bias map.
+  - `--word` when every selected map is Bias.
+- **`--word` with Bias among other maps** (user, 2026-12-08): the run goes on, and Bias gets no Word file.
+  - **Why:** a forecast + analysis pair selects BIAS by default, so stopping would block Word output for every pair unless staff named the other maps with `--maps`.
+  - **The warning:** one line on stderr, `WARN create_map WORD_SKIPPED: no Word file for Bias maps | fix: none needed; the other maps get theirs`.
+  - **What still happens:** the other maps get their Word files, and Bias's PNG (and CSV if asked) are made as usual. Bias's expected outputs don't include Word, so the exit code stays 0 when everything else was made.
+  - **Tests:** a pair with `--word` exits 0, makes Word for VER only, and prints one WARN line; `--maps BIAS --word` exits 2.
 - **Output:**
   - stdout carries only the paths of the files made. The command runs each map with stdout redirected to stderr, so status lines, CSV export, Word fallback, logger and IPython display prints all land on stderr (`status.py:12`, `map_creation.py:757`, `word.py:150`, `logger.py:57`, `template.py:395`);
   - exit code 0 when every expected file was made; 1 when some failed, with one `ERROR create_map <CODE>: ...` line each; 2 for bad arguments;
