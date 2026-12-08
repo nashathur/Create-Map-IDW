@@ -87,7 +87,56 @@ def _write_json(path, value):
     Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _worker(code_dir, spec_path, capture_dir):
+_SUBKEYS = ("b50", "b100", "b150", "a50", "a100", "a150")
+
+
+def _canonical(spec):
+    """The spec as Main.create_map sets cfg from a resolved entry, given to BOTH sides.
+
+    A monthly map has no dasarian, and maps without a version line (Analisis, Normal)
+    take the period as version (Main/run.py _set_cfg). These fields only echo into
+    plot_data metadata, but both sides must run the same settings to compare exactly.
+    """
+    spec = dict(spec)
+    if spec.get("skala", "Bulanan") == "Bulanan":
+        spec["dasarian"] = None
+    if spec["jenis_peta"] in ("Analisis", "Normal"):
+        spec["year_ver"], spec["month_ver"] = spec.get("year"), spec.get("month", 1)
+        spec["dasarian_ver"] = spec["dasarian"]
+    return spec
+
+
+def _check_delivered(files, capture_dir, captures):
+    """Problems with the files create_map returned, checked against this run's captures.
+
+    Each PNG must equal the captured final image of its (sub-)map, and each CSV the bytes
+    exported for its sub-map, so a misnamed, swapped or corrupted delivery is caught.
+    """
+    import numpy as np
+    from PIL import Image
+    problems = []
+    exports = {}
+    for item in captures["csv_exports"].values():
+        exports.setdefault(item["value"] if item["value"] in _SUBKEYS else "", []).append(item["bytes"])
+    for f in files:
+        p = Path(f)
+        key = next((k for k in _SUBKEYS if p.stem.endswith(f"({k})")), "")
+        if p.suffix.lower() == ".png":
+            ref = capture_dir / (f"final-result_{key}.png" if key else "final-00.png")
+            if not ref.is_file():
+                problems.append(f"PNG {p.name}: no captured final image {ref.name}")
+                continue
+            a = np.asarray(Image.open(p).convert("RGBA"))
+            b = np.asarray(Image.open(ref).convert("RGBA"))
+            if a.shape != b.shape or not (a == b).all():
+                problems.append(f"PNG {p.name}: differs from {ref.name}")
+        elif p.suffix.lower() == ".csv":
+            if p.read_bytes().hex() not in exports.get(key, []):
+                problems.append(f"CSV {p.name}: bytes match no export for sub-map {key or '(single)'}")
+    return problems
+
+
+def _worker(code_dir, spec_path, capture_dir, new_via="execute"):
     code_dir, capture_dir = Path(code_dir).resolve(), Path(capture_dir).resolve()
     capture_dir.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(code_dir))
@@ -191,20 +240,21 @@ def _worker(code_dir, spec_path, capture_dir):
 
     real_csv_export = mc._export_csv
     def csv_export_wrap(plot_data):
-        before = set(capture_dir.glob("*.csv"))
+        output_dir = Path(cfg.output_dir or capture_dir)
         result = real_csv_export(plot_data)
         value_col = plot_data.get("value")
-        candidates = sorted(set(capture_dir.glob("*.csv")) | before, key=lambda p: p.name)
-        if candidates:
-            path = candidates[-1]
-            if path.exists():
-                order = len(captures["csv_exports"]) + 1
-                captures["csv_exports"][f"{order:02d}:{value_col or 'unknown'}"] = {
-                    "order": order,
-                    "value": value_col,
-                    "name": path.name,
-                    "bytes": path.read_bytes().hex(),
-                }
+        stem = Path(plot_data.get("file_name", "export")).stem
+        # Newer trees suffix Probabilistik sub-map CSVs with their key; older ones don't.
+        path = next((p for p in (output_dir / f"{stem}_{value_col}.csv", output_dir / f"{stem}.csv")
+                     if p.is_file()), None)
+        if path is not None:
+            order = len(captures["csv_exports"]) + 1
+            captures["csv_exports"][f"{order:02d}:{value_col or 'unknown'}"] = {
+                "order": order,
+                "value": value_col,
+                "name": path.name,
+                "bytes": path.read_bytes().hex(),
+            }
         return result
     mc._export_csv = csv_export_wrap
 
@@ -221,7 +271,7 @@ def _worker(code_dir, spec_path, capture_dir):
 
     # Put all generated files into this side's capture directory.
     cfg.output_dir = str(capture_dir)
-    for name in ("jenis_peta", "skala_peta", "wilayah", "year", "month", "dasarian", "year_ver", "month_ver", "dasarian_ver", "hgt", "png_only", "export_csv", "create_word", "verif_mode", "nama_stasiun", "file_prakiraan", "file_analisis", "file_hth"):
+    for name in ("jenis_peta", "skala_peta", "wilayah", "year", "month", "dasarian", "year_ver", "month_ver", "dasarian_ver", "hgt", "png_only", "export_csv", "create_word", "verif_mode", "nama_stasiun", "file_prakiraan", "file_analisis", "file_hth", "kolom", "kolom_pembanding"):
         if name in spec:
             setattr(cfg, name, spec[name])
     cfg.tipe_peta = [spec["tipe"]]
@@ -233,7 +283,62 @@ def _worker(code_dir, spec_path, capture_dir):
     old_cwd = os.getcwd()
     os.chdir(capture_dir)
     try:
-        result = Main.execute(spec["jenis_peta"], spec["tipe"], spec.get("skala", "Bulanan"), spec.get("month", 1))
+        if new_via == "create_map":
+            from Main.filenames import MAPS
+            code = next((key for key, pair in MAPS.items()
+                         if pair == (spec["jenis_peta"], spec["tipe"])), None)
+            if spec["jenis_peta"] == "Normal":
+                code = "NOR"
+            if code is None:
+                raise ValueError(f"No map code for {spec['jenis_peta']!r} / {spec['tipe']!r}")
+            paths, entry = {}, {
+                "code": code, "skala": spec.get("skala", "Bulanan"),
+                "year": spec.get("year"), "month": spec.get("month", 1),
+                "dasarian": spec.get("dasarian"), "year_ver": spec.get("year_ver"),
+                "month_ver": spec.get("month_ver"), "dasarian_ver": spec.get("dasarian_ver"),
+                "kolom": spec.get("kolom"), "kolom_pembanding": spec.get("kolom_pembanding"),
+                "opsi": {"png": spec.get("png_only", False), "laut": spec.get("hgt", cfg.hgt),
+                         "word": spec.get("create_word", False), "csv": spec.get("export_csv", False),
+                         "verif_mode": spec.get("verif_mode", "kuantitatif"),
+                         "stasiun": spec.get("nama_stasiun") or cfg.nama_stasiun},
+            }
+            if code not in ("NOR", "VER", "BIAS"):
+                if spec.get("file_prakiraan"):
+                    entry["role"], entry["file"] = "prakiraan", "main"
+                    paths["main"] = spec["file_prakiraan"]
+                elif spec.get("file_analisis"):
+                    entry["role"], entry["file"] = "analisis", "main"
+                    paths["main"] = spec["file_analisis"]
+                elif spec.get("file_hth"):
+                    entry["role"], entry["file"] = "hth", "main"
+                    paths["main"] = spec["file_hth"]
+            elif code in ("VER", "BIAS"):
+                entry["file"], entry["file_pembanding"] = "main", "compare"
+                paths["main"] = spec.get("file_prakiraan")
+                paths["compare"] = spec.get("file_analisis")
+            import Main.run as run_module
+            real_run_execute = run_module.execute
+            def capture_run_execute(*args):
+                result = real_run_execute(*args)
+                if isinstance(result, dict) and (cfg.png_only or args[0] == "Bias"):
+                    subkeys = ("result_b50", "result_b100", "result_b150", "result_a50", "result_a100", "result_a150")
+                    if all(key in result for key in subkeys):
+                        for key in subkeys:
+                            sub = result[key]
+                            save_plot(sub, f"raw-{key}")
+                            if sub.get("image") is not None:
+                                sub["image"].save(capture_dir / f"final-{key}.png", format="PNG")
+                    elif result.get("image") is not None:
+                        save_plot(result, "raw-00")
+                        result["image"].save(capture_dir / "final-00.png", format="PNG")
+                return result
+            run_module.execute = capture_run_execute
+            _, delivered, _ = Main.create_map(entry, paths, provinsi=spec["wilayah"], kabupaten=[],
+                                              out_dir=str(capture_dir / "run"))
+            result = None
+            captures["delivered_problems"] = _check_delivered(delivered, capture_dir, captures)
+        else:
+            result = Main.execute(spec["jenis_peta"], spec["tipe"], spec.get("skala", "Bulanan"), spec.get("month", 1))
         if isinstance(result, dict):
             # png_only and Bias return raw map data without calling overlay_image.
             subkeys = ("result_b50", "result_b100", "result_b150", "result_a50", "result_a100", "result_a150")
@@ -246,10 +351,10 @@ def _worker(code_dir, spec_path, capture_dir):
             elif result.get("image") is not None and not captures["plot_data"]:
                 save_plot(result, "raw-00")
                 result["image"].save(capture_dir / "final-00.png", format="PNG")
-        for path in sorted(capture_dir.glob("*.csv")):
+        for path in sorted(capture_dir.rglob("*.csv")):
             captures["csv"][path.name] = path.read_bytes().hex()
         if spec.get("create_word") and not spec.get("png_only") and spec["jenis_peta"] != "Bias":
-            docs = sorted(capture_dir.glob("*.docx"))
+            docs = sorted(capture_dir.rglob("*.docx"))
             captures["word"] = _word_contents(docs[0]) if docs else None
     finally:
         os.chdir(old_cwd)
@@ -409,7 +514,7 @@ def _short(value, limit=160):
     return text if len(text) <= limit else text[:limit] + f"... ({len(text)} chars)"
 
 
-def _compare(left, right, spec_name, spec, allow_pixels, report_dir):
+def _compare(left, right, spec_name, spec, allow_pixels, report_dir, new_via="execute"):
     a, b = json.loads((left / "captures.json").read_text(encoding="utf-8")), json.loads((right / "captures.json").read_text(encoding="utf-8"))
     failed = False
     lines = [f"SPEC {spec_name}"]
@@ -436,10 +541,20 @@ def _compare(left, right, spec_name, spec, allow_pixels, report_dir):
         left_records, right_records = _record_count(av), _record_count(bv)
         expected_count = expected_counts[key]
         if key == "csv":
-            av = {"files": a.get("csv", {}), "exports": a.get("csv_exports", [])}
-            bv = {"files": b.get("csv", {}), "exports": b.get("csv_exports", [])}
-            left_count = len(av["exports"]) if probabilistic else len(av["files"])
-            right_count = len(bv["exports"]) if probabilistic else len(bv["files"])
+            if new_via == "create_map":
+                def content_only(capture):
+                    exports = capture.get("csv_exports", {})
+                    return {"exports": [{"order": item["order"], "value": item["value"], "bytes": item["bytes"]}
+                                        for item in sorted(exports.values(), key=lambda item: item["order"])]}
+                av, bv = content_only(a), content_only(b)
+            else:
+                av = {"files": a.get("csv", {}), "exports": a.get("csv_exports", [])}
+                bv = {"files": b.get("csv", {}), "exports": b.get("csv_exports", [])}
+            if new_via == "create_map":
+                left_count, right_count = len(av["exports"]), len(bv["exports"])
+            else:
+                left_count = len(av["exports"]) if probabilistic else len(av["files"])
+                right_count = len(bv["exports"]) if probabilistic else len(bv["files"])
             left_records, right_records = left_count, right_count
         if key == "word":
             left_count = 1 if av is not None else 0
@@ -484,6 +599,14 @@ def _compare(left, right, spec_name, spec, allow_pixels, report_dir):
         for region in diff["regions"]:
             lines.append(f"    {region['region']}: {region['changed_pixels']} changed; bbox={region['bbox']}")
         failed |= not diff["identical"] and not allow_pixels
+    if new_via == "create_map":
+        problems = b.get("delivered_problems")
+        if problems is None:
+            lines.append("  delivered files: DIFF (not checked)"); failed = True
+        elif problems:
+            lines.extend(f"  delivered files: DIFF ({p})" for p in problems); failed = True
+        else:
+            lines.append("  delivered files: OK (each matches its captured image or export)")
     return lines, failed
 
 
@@ -495,7 +618,7 @@ def _error(code, what, fix, log=None):
 def main(argv=None):
     if argv is None and len(sys.argv) > 1 and sys.argv[1] == "--_worker":
         try:
-            _worker(sys.argv[2], sys.argv[3], sys.argv[4])
+            _worker(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else "execute")
             return 0
         except Exception:
             traceback.print_exc()
@@ -522,6 +645,8 @@ def main(argv=None):
         parser.add_argument("--" + field, dest=field.replace("-", "_"))
     parser.add_argument("--out", default="diffcheck-out", help="output directory for captures and report")
     parser.add_argument("--allow-pixel-change", action="store_true", help="report pixel diffs without failing")
+    parser.add_argument("--new-via", choices=("execute", "create_map"), default="execute",
+                        help="run the new side through Main.create_map instead of Main.execute")
     parse_stderr = io.StringIO()
     try:
         with contextlib.redirect_stderr(parse_stderr):
@@ -617,8 +742,9 @@ def main(argv=None):
                 cap.mkdir(parents=True, exist_ok=True)
                 side_dirs[side] = cap
                 payload = temp_root / f"{name}-{side}.json"
-                _write_json(payload, spec)
-                command = [sys.executable, str(Path(__file__).resolve()), "--_worker", str(code_dir), str(payload), str(cap)]
+                _write_json(payload, _canonical(spec) if args.new_via == "create_map" else spec)
+                worker_via = args.new_via if side == "new" else "execute"
+                command = [sys.executable, str(Path(__file__).resolve()), "--_worker", str(code_dir), str(payload), str(cap), worker_via]
                 child_env = env.copy()
                 if source_sha:
                     child_env["DIFFCHECK_GIT_SHA"] = source_sha
@@ -629,8 +755,11 @@ def main(argv=None):
                     tell = (proc.stderr or proc.stdout or "subprocess exited without diagnostic").strip().splitlines()[-1]
                     _error("TOOL_FAILED", f"{side} subprocess failed: {tell}", f"inspect the subprocess traceback and ensure local static assets are cached", log)
                     return 1
-            lines, diff = _compare(side_dirs["old"], side_dirs["new"], name, spec, args.allow_pixel_change, out / name)
+            lines, diff = _compare(side_dirs["old"], side_dirs["new"], name, spec, args.allow_pixel_change, out / name, args.new_via)
             reports.extend(lines); failed |= diff
+        if args.new_via == "create_map":
+            channels = "clip, joins, basemaps, plot_data, overlay_data, metrics, tables, CSV contents, Word contents, raw/final PNGs"
+            reports.append(f"create_map capture channels compared: {channels}; result: {'equal' if not failed else 'differences reported above'}")
         print("\n".join(reports))
         (out / "report.txt").write_text("\n".join(reports) + "\n", encoding="utf-8")
         return 1 if failed else 0

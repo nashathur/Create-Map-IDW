@@ -17,7 +17,7 @@ __version__ = "1.0.0"
 # ── Lazy attribute access (PEP 562) ──────────────────────────────────────────
 # Heavy modules are only loaded when their names are first accessed, e.g.
 #   from Main import get_pch   →  triggers import of processors.py
-#   from Main import create_map →  triggers import of map_creation.py
+#   from Main import create_map →  triggers import of run.py
 
 _LAZY_MAP = {
     'download_static_files':      ('.static', 'download_static_files'),
@@ -26,7 +26,9 @@ _LAZY_MAP = {
     'clear_data_cache':           ('.utils', 'clear_data_cache'),
     'load_prakiraan':             ('.utils', 'load_prakiraan'),
     'load_analisis':              ('.utils', 'load_analisis'),
-    'create_map':                 ('.map_creation', 'create_map'),
+    'create_map':                 ('.run', 'create_map'),
+    'expected_outputs':            ('.run', 'expected_outputs'),
+    'MissingOutputs':              ('.run', 'MissingOutputs'),
     'draw_map':                   ('.map_creation', 'draw_map'),
     'draw_scatter_map':           ('.map_creation', 'draw_scatter_map'),
     'clear_spatial_cache':        ('.map_creation', 'clear_spatial_cache'),
@@ -200,6 +202,8 @@ __all__ = [
     'load_analisis',
     'load_hth',
     'create_map',
+    'expected_outputs',
+    'MissingOutputs',
     'draw_map',
     'draw_scatter_map',
     'overlay_image',

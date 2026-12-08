@@ -142,3 +142,27 @@ def test_subprocess_failure_logs_stderr_and_emits_one_error(tmp_path, monkeypatc
     logs = list((tmp_path / "out" / "logs").glob("*.log"))
     assert len(logs) == 1
     assert "expected fixture failure" in logs[0].read_text(encoding="utf-8")
+
+
+def test_check_delivered_catches_swapped_png_and_csv(tmp_path):
+    red, blue = Image.new("RGBA", (2, 2), (255, 0, 0, 255)), Image.new("RGBA", (2, 2), (0, 0, 255, 255))
+    red.save(tmp_path / "final-result_b50.png"); blue.save(tmp_path / "final-result_a50.png")
+    captures = {"csv_exports": {"01:b50": {"value": "b50", "bytes": b"b50".hex()},
+                                "02:a50": {"value": "a50", "bytes": b"a50".hex()}}}
+    good_png, bad_png = tmp_path / "Peta X (b50).png", tmp_path / "Peta X (a50).png"
+    red.save(good_png); red.save(bad_png)              # a50 delivered with b50's image
+    good_csv, bad_csv = tmp_path / "Data X (b50).csv", tmp_path / "Data X (a50).csv"
+    good_csv.write_bytes(b"b50"); bad_csv.write_bytes(b"b50")
+    problems = diffcheck._check_delivered([good_png, bad_png, good_csv, bad_csv], tmp_path, captures)
+    assert problems == ["PNG Peta X (a50).png: differs from final-result_a50.png",
+                        "CSV Data X (a50).csv: bytes match no export for sub-map a50"]
+
+
+def test_canonical_spec_matches_create_map_settings():
+    spec = {"jenis_peta": "Analisis", "skala": "Bulanan", "year": 2026, "month": 3,
+            "dasarian": 2, "year_ver": 2025, "month_ver": 1, "dasarian_ver": 1}
+    out = diffcheck._canonical(spec)
+    assert (out["dasarian"], out["year_ver"], out["month_ver"], out["dasarian_ver"]) == (None, 2026, 3, None)
+    assert spec["dasarian"] == 2                       # input left alone
+    pch = diffcheck._canonical(dict(spec, jenis_peta="Prakiraan", skala="Dasarian"))
+    assert (pch["dasarian"], pch["year_ver"], pch["month_ver"]) == (2, 2025, 1)

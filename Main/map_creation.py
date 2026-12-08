@@ -743,7 +743,10 @@ def _export_csv(plot_data):
     from .config import cfg, is_colab
 
     png_name = plot_data.get('file_name', 'export')
-    csv_name = os.path.splitext(png_name)[0] + '.csv'
+    # The six Probabilistik sub-maps share jenis and a one-second timestamp, so
+    # their CSVs would overwrite each other; the sub-map key keeps them apart.
+    suffix = f'_{value_col}' if value_col in ('b50', 'b100', 'b150', 'a50', 'a100', 'a150') else ''
+    csv_name = os.path.splitext(png_name)[0] + suffix + '.csv'
     output_dir = cfg.output_dir or ('/content' if is_colab() else os.getcwd())
     csv_path = os.path.join(output_dir, csv_name)
 
