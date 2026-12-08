@@ -34,7 +34,7 @@ except ImportError:
 _RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) >= (3, 11)
 _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
-from .config import cfg
+from .config import cfg, in_notebook_kernel
 from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
@@ -737,7 +737,8 @@ def _export_csv(plot_data):
             if joined_gdf[col].dtype.kind in ('f', 'i'):
                 keep_cols.append(col)
 
-    export_df = joined_gdf[[c for c in keep_cols if c in joined_gdf.columns]].copy()
+    export_df = joined_gdf.sort_index(kind='mergesort')
+    export_df = export_df[[c for c in keep_cols if c in joined_gdf.columns]].copy()
     export_df = export_df.reset_index(drop=True)
 
     from .config import cfg, is_colab
@@ -753,11 +754,14 @@ def _export_csv(plot_data):
     export_df.to_csv(csv_path, index=False)
     status_update(f"CSV exported: {csv_name} ({len(export_df)} rows)")
 
-    try:
-        from google.colab import files
-        files.download(csv_path)
-    except ImportError:
-        print(f"CSV saved to: {csv_path}")
+    if in_notebook_kernel():
+        try:
+            from google.colab import files
+            files.download(csv_path)
+            return
+        except ImportError:
+            pass
+    print(f"CSV saved to: {csv_path}")
 
 
 

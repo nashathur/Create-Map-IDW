@@ -17,6 +17,16 @@ def is_colab():
         return False
 
 
+def in_notebook_kernel():
+    """Return True only when running inside an active IPython kernel."""
+    try:
+        from IPython import get_ipython
+    except ImportError:
+        return False
+    shell = get_ipython()
+    return shell is not None and getattr(shell, 'kernel', None) is not None
+
+
 class cfg:
     """Global configuration holder - set these before calling execute()"""
     # Map settings

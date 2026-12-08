@@ -34,6 +34,18 @@ def test_frame_compare_detects_order_and_multiplicity():
     assert diffcheck._frame(duplicated) != diffcheck._frame(singleton)
 
 
+def test_csv_content_ignores_row_order_but_checks_values_and_multiplicity():
+    first = b"LON,LAT,VAL\r\n1,2,10\r\n3,4,20\r\n"
+    reordered = b"LON,LAT,VAL\n3,4,20\n1,2,10\n"
+    changed = b"LON,LAT,VAL\n1,2,11\n3,4,20\n"
+    dropped = b"LON,LAT,VAL\n1,2,10\n"
+    duplicated = b"LON,LAT,VAL\n1,2,10\n1,2,10\n3,4,20\n"
+    assert diffcheck._csv_content(first) == diffcheck._csv_content(reordered)
+    assert diffcheck._csv_content(first) != diffcheck._csv_content(changed)
+    assert diffcheck._csv_content(first) != diffcheck._csv_content(dropped)
+    assert diffcheck._csv_content(first) != diffcheck._csv_content(duplicated)
+
+
 def test_bad_argument_is_one_error_line(tmp_path, capsys):
     result = diffcheck.main(["--old", ".", "--new", "."])
     captured = capsys.readouterr()
@@ -72,6 +84,34 @@ def test_unrequested_csv_is_skipped(tmp_path):
     }, False, tmp_path)
     assert not failed
     assert "  csv: SKIPPED (not requested)" in lines
+
+
+def _csv_compare(tmp_path, old_csv, new_csv):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir(); new.mkdir()
+    for folder, text in ((old, old_csv), (new, new_csv)):
+        data = text.encode("utf-8").hex()
+        capture = {"clip": [{"rows": [1]}], "joins": [{"rows": [1]}], "basemaps": [{"rows": [1]}],
+                   "plot_data": [{"value": "CH"}], "overlay_data": [{"value": "CH"}],
+                   "csv": {"map.csv": data},
+                   "csv_exports": {"01:CH": {"order": 1, "value": "CH", "path": "map.csv", "bytes": data}}}
+        (folder / "captures.json").write_text(json.dumps(capture), encoding="utf-8")
+        Image.new("RGBA", (1, 1)).save(folder / "raw-00.png")
+        Image.new("RGBA", (1, 1)).save(folder / "final-00.png")
+    return diffcheck._compare(old, new, "csv", {
+        "jenis_peta": "Prakiraan", "tipe": "Curah Hujan", "wilayah": "Raja Ampat", "export_csv": True
+    }, False, tmp_path)
+
+
+def test_compare_worker_csv_captures_ignore_row_order(tmp_path):
+    lines, failed = _csv_compare(tmp_path, "LON,LAT,CH\r\n1,2,3\r\n4,5,6\r\n", "LON,LAT,CH\n4,5,6\n1,2,3\n")
+    assert not failed
+    assert any(line.startswith("  csv: OK") for line in lines)
+
+
+def test_compare_worker_csv_captures_catch_changed_value(tmp_path):
+    lines, failed = _csv_compare(tmp_path, "LON,LAT,CH\n1,2,3\n4,5,6\n", "LON,LAT,CH\n4,5,6\n1,2,9\n")
+    assert failed
 
 
 def test_main_import_outside_selected_tree_is_rejected(tmp_path):

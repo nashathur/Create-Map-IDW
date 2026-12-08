@@ -337,7 +337,15 @@ def test_subprocess_stdout_contains_only_existing_paths(tmp_path, extra):
     source = _input(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv")
     bootstrap = r'''
 import sys
+import types
 from pathlib import Path
+google = types.ModuleType("google")
+google.__path__ = []
+colab = types.ModuleType("google.colab")
+files = types.SimpleNamespace(download=lambda path: (_ for _ in ()).throw(AssertionError("download called outside a kernel")))
+colab.files = files
+sys.modules["google"] = google
+sys.modules["google.colab"] = colab
 import Main.cli as cli
 import Main.run as run
 import Main.static as static

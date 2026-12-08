@@ -11,7 +11,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
 
-from .config import cfg, CACHE_DIR
+from .config import cfg, CACHE_DIR, in_notebook_kernel
 from .static import PACKAGED_ASSETS, asset_file, font_path, redownload
 from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasarian_to_date
 from .status import update as status_update
@@ -402,11 +402,12 @@ def overlay_image(plot_data):
     status_update(f"Map: {jenis}_{year}.{month:02d}{das_title}{ver_title} ({value})")
     file_name = f"peta_{timestamp}_{jenis}_{year}.{month:02d}{das_title}{ver_title}.png"
 
-    try:
-        from IPython.display import display
-        display(new_image)
-    except ImportError:
-        pass
+    if in_notebook_kernel():
+        try:
+            from IPython.display import display
+            display(new_image)
+        except ImportError:
+            pass
 
     background_template.close()
     if result_image is not None:

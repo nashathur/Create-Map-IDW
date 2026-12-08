@@ -91,6 +91,18 @@ def _write_json(path, value):
 _SUBKEYS = ("b50", "b100", "b150", "a50", "a100", "a150")
 
 
+def _csv_content(data):
+    """Normalize line endings and row order while retaining header and duplicates."""
+    lines = data.decode("utf-8-sig").splitlines()
+    if not lines:
+        return b""
+    return "\n".join([lines[0], *sorted(lines[1:])]).encode("utf-8")
+
+
+def _csv_hex(data_hex):
+    return _csv_content(bytes.fromhex(data_hex)).hex()
+
+
 def _canonical(spec):
     """The spec as Main.create_map sets cfg from a resolved entry, given to BOTH sides.
 
@@ -132,7 +144,8 @@ def _check_delivered(files, capture_dir, captures):
             if a.shape != b.shape or not (a == b).all():
                 problems.append(f"PNG {p.name}: differs from {ref.name}")
         elif p.suffix.lower() == ".csv":
-            if p.read_bytes().hex() not in exports.get(key, []):
+            if not any(_csv_content(p.read_bytes()) == _csv_content(bytes.fromhex(data_hex))
+                       for data_hex in exports.get(key, [])):
                 problems.append(f"CSV {p.name}: bytes match no export for sub-map {key or '(single)'}")
     return problems
 
@@ -579,12 +592,16 @@ def _compare(left, right, spec_name, spec, allow_pixels, report_dir, new_via="ex
             if new_via == "create_map":
                 def content_only(capture):
                     exports = capture.get("csv_exports", {})
-                    return {"exports": [{"order": item["order"], "value": item["value"], "bytes": item["bytes"]}
+                    return {"exports": [{"order": item["order"], "value": item["value"], "bytes": _csv_hex(item["bytes"])}
                                         for item in sorted(exports.values(), key=lambda item: item["order"])]}
                 av, bv = content_only(a), content_only(b)
             else:
-                av = {"files": a.get("csv", {}), "exports": a.get("csv_exports", [])}
-                bv = {"files": b.get("csv", {}), "exports": b.get("csv_exports", [])}
+                def normalized(capture):
+                    files = {name: _csv_hex(data_hex) for name, data_hex in capture.get("csv", {}).items()}
+                    exports = {key: dict(item, bytes=_csv_hex(item["bytes"]))
+                               for key, item in capture.get("csv_exports", {}).items()}
+                    return {"files": files, "exports": exports}
+                av, bv = normalized(a), normalized(b)
             if new_via == "create_map":
                 left_count, right_count = len(av["exports"]), len(bv["exports"])
             else:
@@ -813,6 +830,8 @@ def main(argv=None):
         if args.new_via == "create_map":
             channels = "clip, joins, basemaps, plot_data, overlay_data, metrics, tables, CSV contents, Word contents, raw/final PNGs"
             reports.append(f"create_map capture channels compared: {channels}; result: {'equal' if not failed else 'differences reported above'}")
+        if any(spec.get("export_csv") for spec in specs):
+            reports.append("CSV row order ignored: rows now follow the input file's order, older trees wrote platform-dependent STRtree order")
         print("\n".join(reports))
         (out / "report.txt").write_text("\n".join(reports) + "\n", encoding="utf-8")
         _write_json(out / "report.json", {

@@ -7,7 +7,7 @@ import os
 import io
 import re
 
-from .config import cfg, CACHE_DIR
+from .config import cfg, CACHE_DIR, in_notebook_kernel
 from .utils import number_to_bulan, dasarian_romawi
 from .static import asset_file
 from .status import update as status_update
@@ -282,11 +282,14 @@ def arrange_word(map_data):
         doc.save(output_path)
 
         status_update(f"Word exported: {os.path.basename(output_path)}")
-        try:
-            from google.colab import files
-            files.download(output_path)
-        except ImportError:
-            status_update(f"Word document saved to: {output_path}")
+        if in_notebook_kernel():
+            try:
+                from google.colab import files
+                files.download(output_path)
+                return output_path
+            except ImportError:
+                pass
+        status_update(f"Word document saved to: {output_path}")
 
         return output_path
 

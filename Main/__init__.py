@@ -7,7 +7,7 @@ import time
 import importlib as _importlib
 
 # ── Eager imports (lightweight, no heavy deps) ───────────────────────────────
-from .config import cfg, CACHE_DIR, is_colab
+from .config import cfg, CACHE_DIR, is_colab, in_notebook_kernel
 from .upload import upload_files
 from .status import update as status_update
 
@@ -165,11 +165,12 @@ def execute(peta, tipe, skala, month):
 
     if cfg.png_only or peta == 'Bias':
         if peta == 'Bias':
-            try:
-                from IPython.display import display
-                display(plot_data['image'])
-            except ImportError:
-                pass
+            if in_notebook_kernel():
+                try:
+                    from IPython.display import display
+                    display(plot_data['image'])
+                except ImportError:
+                    pass
         output_filename = plot_data.get('file_name', 'png_only')
         status_update(f"Completed: {output_filename}")
         duration = time.time() - start_time
