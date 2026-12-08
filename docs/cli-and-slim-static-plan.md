@@ -476,6 +476,13 @@ D3. **Agency line and station name drawn together, placed by the station name's 
   - renders of all seven templates with four station names: the default *Stasiun Klimatologi Papua Barat*, a medium one, the long Sorong name above, and an empty one;
   - a unit test of the layout function: one line or two, and the block inside its area for each template.
 - **Who:** a Codex build after wave 4 merges, before the final steps. Reviews: Codex review plus Antigravity review, and Claude checks the renders before the user sees them.
+- **Extended (user, 2026-12-08): the BMKG logo is drawn by code too.** Long names on two lines pushed the text block into the baked logo, so:
+  - the logo was erased from the seven templates;
+  - the code draws `Main/assets/logo/logo_bmkg.png` ("Logo BMKG (2010).png", public domain, Wikimedia Commons), centred between the bottom of the title and the top of the text block, with a 36 px gap on each side;
+  - its height may vary within ±20% of the old baked logo on that template.
+  
+  The size stays dynamic by the user's choice: maps without a "Versi" line (Analisis) get a logo up to about 17% larger than Prakiraan, and the probabilistic map with a long name gets the smallest (the −20% floor). Bias has no template and keeps its own logo.
+- **Done:** `17212bc`, pushed. Long names print on two lines at full size (35 on the standard templates, against 18 before). `CLAUDE.md:95` still names the removed `STATION_LABEL_LAYOUT`.
 
 ## Parallel execution
 
