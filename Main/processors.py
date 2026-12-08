@@ -17,7 +17,7 @@ from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
-from .map_creation import draw_map, draw_scatter_map, show_hgt
+from .map_creation import draw_map, draw_scatter_map
 from .status import update as status_update
 
 
@@ -521,13 +521,8 @@ def bias_map():
     value = 'bias'
     jenis = 'BIAS'
     def add_hgt(fig, ax):
-        # The bias map always shows the ocean depth layer. draw_map draws it
-        # when cfg.hgt is on (a second opaque copy would change no pixel);
-        # otherwise it is added here.
-        if not cfg.hgt:
-            status_update("Loading ocean depth layer")
-            show_hgt(ax)
-            status_update("Ocean depth layer loaded")
+        # Bias draws the depth layer only when draw_map does (cfg.hgt on and
+        # not png_only), like every other map type.
         status_update("Saving bias map")
 
     status_update("Creating bias map")
