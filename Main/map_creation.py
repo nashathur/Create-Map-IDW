@@ -5,6 +5,7 @@ Shared plotting helpers + two public entry points: draw_map, draw_scatter_map.
 """
 
 import io
+import functools
 import gc
 from contextlib import contextmanager
 from datetime import datetime
@@ -35,7 +36,7 @@ _RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) 
 _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
 from .config import cfg, in_notebook_kernel
-from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region
+from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region, package_font
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update
 
@@ -472,6 +473,16 @@ def clear_spatial_cache():
 # PUBLIC: RASTER MAP (interpolated)
 # =============================================================================
 
+def _in_package_font(func):
+    """Draw and save the map with the packaged font; the caller's rcParams stay."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with package_font():
+            return func(*args, **kwargs)
+    return wrapper
+
+
+@_in_package_font
 def draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     """
     Create an interpolated raster map from gridded point data (e.g. ECMWF 0.05 deg).
@@ -653,6 +664,7 @@ def _build_hth_rows(joined):
 # PUBLIC: SCATTER MAP (categorical points)
 # =============================================================================
 
+@_in_package_font
 def draw_scatter_map(df, value, jenis, colors, info):
     if value not in df.columns:
         raise ValueError(

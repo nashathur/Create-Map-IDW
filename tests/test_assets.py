@@ -29,6 +29,12 @@ ASSET_HASHES = {
     'region_aliases.json': '01a3388ac6a20ca4562d64b03cbfb36ffde3f00b0f50b7da5e5f75a5cdcc991c',
 }
 
+FONT_HASHES = {
+    'LiberationSans-Regular.ttf': '76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8',
+    'LiberationSans-Bold.ttf': '788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173',
+    'LICENSE': '93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b',
+}
+
 
 def _sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -61,7 +67,6 @@ def test_required_downloads_skip_packaged_assets(map_args, tmp_path, monkeypatch
     calls = []
     monkeypatch.setattr(static, 'CACHE_DIR', str(tmp_path))
     monkeypatch.setattr(static.urllib.request, 'urlretrieve', lambda url, path: calls.append(Path(path).name))
-    monkeypatch.setattr(static, '_ensure_fonts', lambda: None)
     monkeypatch.setattr(cfg, 'png_only', False)
     monkeypatch.setattr(cfg, 'hgt', True)
     monkeypatch.setattr(cfg, 'create_word', True)
@@ -77,7 +82,6 @@ def test_download_static_files_skips_packaged_assets(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(static, 'CACHE_DIR', str(tmp_path))
     monkeypatch.setattr(static.urllib.request, 'urlretrieve', lambda url, path: calls.append(Path(path).name))
-    monkeypatch.setattr(static, '_ensure_fonts', lambda: None)
 
     static.download_static_files()
 
@@ -124,16 +128,22 @@ def test_sdist_and_wheel_install_load_assets_offline(tmp_path):
         with zipfile.ZipFile(wheel) as archive:
             wheel_assets = {Path(name).name: archive.read(name) for name in archive.namelist()
                             if '/assets/' in name}
+            wheel_names = set(archive.namelist())
         with tarfile.open(sdist, 'r:gz') as archive:
             sdist_assets = {Path(member.name).name: archive.extractfile(member).read()
                             for member in archive.getmembers()
                             if member.isfile() and '/Main/assets/' in member.name}
-        assert set(wheel_assets) == set(ASSET_HASHES)
-        assert set(sdist_assets) == set(ASSET_HASHES)
+            sdist_names = {member.name.replace('\\', '/') for member in archive.getmembers() if member.isfile()}
+        expected_assets = ASSET_HASHES | FONT_HASHES
+        assert set(wheel_assets) == set(expected_assets)
+        assert set(sdist_assets) == set(expected_assets)
+        assert {f'Main/assets/fonts/{name}' for name in FONT_HASHES} <= wheel_names
+        assert all(any(name.endswith(f'/Main/assets/fonts/{font}') for name in sdist_names)
+                   for font in FONT_HASHES)
         assert {'idkab_v2_index.json', 'region_aliases.json'} <= set(wheel_assets)
         assert {'idkab_v2_index.json', 'region_aliases.json'} <= set(sdist_assets)
-        assert {name: hashlib.sha256(data).hexdigest() for name, data in wheel_assets.items()} == ASSET_HASHES
-        assert {name: hashlib.sha256(data).hexdigest() for name, data in sdist_assets.items()} == ASSET_HASHES
+        assert {name: hashlib.sha256(data).hexdigest() for name, data in wheel_assets.items()} == expected_assets
+        assert {name: hashlib.sha256(data).hexdigest() for name, data in sdist_assets.items()} == expected_assets
 
         # The child asserts Main is imported from the venv, which holds even when the
         # parent env has an editable install (venv site-packages come first).
@@ -175,6 +185,14 @@ with asset_file("template_doc.docx") as path:
 doc = DocxTemplate(template_bytes)
 doc.init_docx()
 assert doc.get_docx() is not None
+import hashlib
+from Main.static import font_path
+font_hashes = {"regular": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8",
+               "bold": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"}
+for style, digest in font_hashes.items():
+    font = pathlib.Path(font_path(style)).resolve()
+    font.relative_to(pathlib.Path(sys.prefix).resolve())
+    assert hashlib.sha256(font.read_bytes()).hexdigest() == digest
 assert list(pathlib.Path(__import__("os").environ["CREATE_MAP_IDW_CACHE_DIR"]).iterdir()) == []
 '''
         env = os.environ.copy()

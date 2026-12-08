@@ -9,6 +9,7 @@ import urllib.request
 import hashlib
 import json
 import re
+import shutil
 import tempfile
 import warnings
 from contextlib import contextmanager
@@ -30,8 +31,6 @@ from .status import update as status_update
 # =============================================================================
 # DOWNLOAD
 # =============================================================================
-
-_FONT_FILES = ['ARIAL.TTF', 'ARIALBD.TTF', 'ArialMdm.ttf']
 
 PACKAGED_ASSETS = frozenset({
     'template_ch_bulanan.png',
@@ -56,15 +55,6 @@ def asset_file(name):
     resource = files('Main') / 'assets' / name
     with as_file(resource) as path:
         yield path
-
-
-def _ensure_fonts():
-    """Ensure individual font files are downloaded. No-op if already present."""
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    for fname in _FONT_FILES:
-        filepath = os.path.join(CACHE_DIR, fname)
-        if not os.path.exists(filepath):
-            redownload(fname)
 
 
 def _get_template_filename(peta, tipe, skala):
@@ -99,7 +89,6 @@ def download_static_files():
         if not os.path.exists(filepath):
             status_update(f"Downloading {filename}")
             urllib.request.urlretrieve(url, filepath)
-    _ensure_fonts()
 
 
 def download_required_files(peta, tipe, skala):
@@ -129,21 +118,77 @@ def download_required_files(peta, tipe, skala):
                 status_update(f"Downloading {filename}")
                 urllib.request.urlretrieve(url, filepath)
 
-    _ensure_fonts()
-
 
 # =============================================================================
 # FONT
 # =============================================================================
 
+_PACKAGE_FONT_FAMILY = None
+
+
 def font_path(font_style):
     font_files = {
-        'regular': 'ARIAL.TTF',
-        'bold': 'ARIALBD.TTF',
-        'medium': 'ArialMdm.ttf',
+        'regular': 'LiberationSans-Regular.ttf',
+        'bold': 'LiberationSans-Bold.ttf',
+        'medium': 'LiberationSans-Regular.ttf',
     }
-    _ensure_fonts()
-    return os.path.join(CACHE_DIR, font_files[font_style])
+    filename = font_files[font_style]
+    resource = files('Main') / 'assets' / 'fonts' / filename
+    try:
+        resource_path = os.fspath(resource)
+    except TypeError:
+        resource_path = None
+    if resource_path and os.path.isfile(resource_path):
+        return resource_path
+
+    cached_path = os.path.join(CACHE_DIR, 'fonts', filename)
+    if not os.path.isfile(cached_path):
+        os.makedirs(os.path.dirname(cached_path), exist_ok=True)
+        partial = f'{cached_path}.{os.getpid()}.part'
+        with resource.open('rb') as source, open(partial, 'wb') as destination:
+            shutil.copyfileobj(source, destination)
+        os.replace(partial, cached_path)  # never leave a half-written font behind
+    return cached_path
+
+
+def _register_package_font():
+    """Register the packaged fonts with matplotlib once; return their family name."""
+    global _PACKAGE_FONT_FAMILY
+    if _PACKAGE_FONT_FAMILY:
+        return _PACKAGE_FONT_FAMILY
+
+    import matplotlib.font_manager as fm
+
+    regular_path = font_path('regular')
+    bold_path = font_path('bold')
+    fm.fontManager.addfont(regular_path)
+    fm.fontManager.addfont(bold_path)
+    # A system copy of the same family (Windows, Colab) would win findfont's
+    # score ties because addfont appends; put the packaged files first.
+    ours = {os.path.normcase(os.path.abspath(p)) for p in (regular_path, bold_path)}
+    fm.fontManager.ttflist.sort(
+        key=lambda entry: os.path.normcase(os.path.abspath(entry.fname)) not in ours)
+    cache_clear = getattr(getattr(fm.fontManager, '_findfont_cached', None), 'cache_clear', None)
+    if cache_clear:
+        cache_clear()
+    _PACKAGE_FONT_FAMILY = fm.FontProperties(fname=regular_path).get_name()
+    return _PACKAGE_FONT_FAMILY
+
+
+@contextmanager
+def package_font():
+    """Draw matplotlib text with the packaged font inside this block only.
+
+    The style keys are reset too, so a caller's italic or condensed default
+    can't send findfont to a system face; the caller's settings come back on exit.
+    """
+    import matplotlib
+
+    family = _register_package_font()
+    with matplotlib.rc_context({'font.family': [family], 'font.style': 'normal',
+                                'font.variant': 'normal', 'font.weight': 'normal',
+                                'font.stretch': 'normal'}):
+        yield
 
 
 # =============================================================================
