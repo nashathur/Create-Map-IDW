@@ -38,7 +38,7 @@ _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 from .config import cfg, in_notebook_kernel
 from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region, package_font
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
-from .status import update as status_update
+from .status import update as status_update, end_line as end_status_line
 
 
 # =============================================================================
@@ -773,7 +773,9 @@ def _export_csv(plot_data):
             return
         except ImportError:
             pass
-    print(f"CSV saved to: {csv_path}")
+    if cfg.output_is_final:
+        end_status_line()
+        print(f"CSV saved to: {csv_path}")
 
 
 

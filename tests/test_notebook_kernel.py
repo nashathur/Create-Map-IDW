@@ -45,6 +45,7 @@ def test_csv_export_does_not_download_without_kernel(tmp_path, monkeypatch, caps
     _stub_colab(monkeypatch, calls)
     monkeypatch.setattr(map_creation, "in_notebook_kernel", lambda: False)
     monkeypatch.setattr(map_creation.cfg, "output_dir", str(tmp_path))
+    monkeypatch.setattr(map_creation.cfg, "output_is_final", True)
     joined = gpd.GeoDataFrame(
         {"LON": [1.0], "LAT": [2.0], "VAL": [10], "PROVINSI": ["X"]},
         geometry=gpd.points_from_xy([1.0], [2.0]), crs="EPSG:4326",
@@ -53,7 +54,22 @@ def test_csv_export_does_not_download_without_kernel(tmp_path, monkeypatch, caps
     path = tmp_path / "map.csv"
     assert path.is_file()
     assert calls == []
-    assert f"CSV saved to: {path}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    # The path sits on its own line, not glued to the open \r status line.
+    assert f"\nCSV saved to: {path}\n" in out
+
+
+def test_csv_path_not_printed_from_create_map_temp_folder(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(map_creation, "in_notebook_kernel", lambda: False)
+    monkeypatch.setattr(map_creation.cfg, "output_dir", str(tmp_path))
+    monkeypatch.setattr(map_creation.cfg, "output_is_final", False)
+    joined = gpd.GeoDataFrame(
+        {"LON": [1.0], "LAT": [2.0], "VAL": [10]},
+        geometry=gpd.points_from_xy([1.0], [2.0]), crs="EPSG:4326",
+    )
+    map_creation._export_csv({"joined_gdf": joined, "value": "VAL", "file_name": "map.png"})
+    assert (tmp_path / "map.csv").is_file()
+    assert "CSV saved to" not in capsys.readouterr().out
 
 
 def test_csv_export_downloads_once_in_kernel(tmp_path, monkeypatch):

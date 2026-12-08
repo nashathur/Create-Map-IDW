@@ -77,6 +77,8 @@ class cfg:
     # Opt-in for running outside the Colab notebook; defaults keep Colab behaviour
     ask_upload = True             # False: use cfg.file_* as set, no upload prompt
     output_dir = None             # Word/CSV output folder; None = /content or cwd
+    output_is_final = True        # False: output_dir is create_map's temporary folder;
+                                  # it moves the files and reports their final paths itself
     kolom = None                  # value column of the main file; None = auto
     kolom_pembanding = None       # analisis column for Verifikasi/Bias; None = auto
 

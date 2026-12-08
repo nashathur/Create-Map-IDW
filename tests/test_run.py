@@ -165,6 +165,25 @@ def test_figures_and_images_close_after_success_and_execute_failure(monkeypatch,
     assert plt.fignum_exists(caller_fig.number)
 
 
+def test_output_is_final_false_only_during_create_map(monkeypatch, tmp_path):
+    """create_map hides the CSV path line (its folder is temporary) and restores
+    the flag afterwards, also on failure, so a later direct execute() prints it."""
+    monkeypatch.setattr(cfg, "output_is_final", True)
+    seen = []
+    monkeypatch.setattr(run, "execute", lambda *args: seen.append(cfg.output_is_final) or {})
+    with pytest.raises(run.MissingOutputs):
+        run.create_map(entry(), {}, ["Papua Barat"], [], tmp_path)
+    assert seen == [False]
+    assert cfg.output_is_final is True
+
+    def fail(*args):
+        raise RuntimeError("execute failed")
+    monkeypatch.setattr(run, "execute", fail)
+    with pytest.raises(RuntimeError, match="execute failed"):
+        run.create_map(entry(), {}, ["Papua Barat"], [], tmp_path)
+    assert cfg.output_is_final is True
+
+
 def _csv(path, header):
     Path(path).write_text(header + "\n", encoding="utf-8")
     return path

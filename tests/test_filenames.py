@@ -122,7 +122,7 @@ def test_pick_column():
 
 @pytest.fixture
 def restore_cfg():
-    names = ('ask_upload', 'output_dir', 'file_prakiraan', 'file_analisis', 'file_hth')
+    names = ('ask_upload', 'output_dir', 'output_is_final', 'file_prakiraan', 'file_analisis', 'file_hth')
     saved = {n: getattr(cfg, n) for n in names}
     yield
     for n, v in saved.items():

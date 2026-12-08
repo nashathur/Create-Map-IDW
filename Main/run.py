@@ -355,6 +355,7 @@ def _set_cfg(entry, paths, provinsi, kabupaten, output_dir, options):
     peta, tipe = MAPS_ALL[entry['code']]
     cfg.ask_upload = False
     cfg.output_dir = output_dir
+    cfg.output_is_final = False
     cfg.wilayah = None; cfg.provinsi = list(provinsi); cfg.kabupaten = list(kabupaten)
     cfg.jenis_peta, cfg.tipe_peta, cfg.skala_peta = peta, [tipe], entry['skala']
     cfg.year = int(entry['year'])
@@ -475,23 +476,28 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     name = _make_name(entry, taken)
     os.makedirs(out_dir, exist_ok=True)
     raw_dir = tempfile.mkdtemp(prefix='.raw-', dir=out_dir)
-    peta, tipe = _set_cfg(entry, paths, provinsi, kabupaten, raw_dir, options)
-
-    data = None
-    files = []
-    made = []
-    start = time.time()
-    import matplotlib.pyplot as plt
-    figures_before = set(plt.get_fignums())
+    output_was_final = cfg.output_is_final
     try:
-        data = execute(peta, tipe, entry['skala'], int(entry['month']))
-    finally:
+        peta, tipe = _set_cfg(entry, paths, provinsi, kabupaten, raw_dir, options)
+
+        data = None
+        files = []
+        made = []
+        start = time.time()
+        import matplotlib.pyplot as plt
+        figures_before = set(plt.get_fignums())
         try:
-            files, made = _save_and_move(data, raw_dir, out_dir, name)
+            data = execute(peta, tipe, entry['skala'], int(entry['month']))
         finally:
-            _release(data, set(plt.get_fignums()) - figures_before)
-            if os.path.isdir(raw_dir) and not os.listdir(raw_dir):
-                os.rmdir(raw_dir)
+            try:
+                files, made = _save_and_move(data, raw_dir, out_dir, name)
+            finally:
+                _release(data, set(plt.get_fignums()) - figures_before)
+                if os.path.isdir(raw_dir) and not os.listdir(raw_dir):
+                    os.rmdir(raw_dir)
+    finally:
+        # Scoped to this call: a later direct execute() reports its CSV path again.
+        cfg.output_is_final = output_was_final
     seconds = time.time() - start
 
     labels = {f'{kind}:{label}' if label else kind
