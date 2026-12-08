@@ -6,7 +6,7 @@ Dibuat untuk Stasiun Klimatologi [BMKG](https://www.bmkg.go.id/) Papua Barat dan
 
 ![Peta prakiraan curah hujan, Januari 2026](docs/images/prakiraan_ch.jpg)
 
-**Daftar isi:** [Contoh hasil](#contoh-hasil) · [Cara pakai](#cara-pakai-langkah-demi-langkah) · [Aturan menulis pengaturan](#aturan-menulis-pengaturan) · [Pengaturan siap pakai](#pengaturan-siap-pakai-untuk-setiap-jenis-peta) · [Penjelasan pengaturan](#penjelasan-setiap-pengaturan) · [File yang perlu di-upload](#file-yang-perlu-di-upload) · [Jika terjadi masalah](#jika-terjadi-masalah) · [Fitur](#fitur) · [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan)
+**Daftar isi:** [Contoh hasil](#contoh-hasil) · [Cara pakai](#cara-pakai-langkah-demi-langkah) · [Aturan menulis pengaturan](#aturan-menulis-pengaturan) · [Pengaturan siap pakai](#pengaturan-siap-pakai-untuk-setiap-jenis-peta) · [Penjelasan pengaturan](#penjelasan-setiap-pengaturan) · [File yang perlu di-upload](#file-yang-perlu-di-upload) · [Jika terjadi masalah](#jika-terjadi-masalah) · [Fitur](#fitur) · [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan) · [Menjalankan dari command line](#menjalankan-dari-command-line)
 
 ## Contoh hasil
 
@@ -25,6 +25,15 @@ Semua gambar berikut dibuat oleh package ini menggunakan file BMKG asli, tanpa e
 
 Siapkan akun Google dan file data. Tidak ada yang perlu di-install di komputer.
 
+**Cara tercepat: notebook siap pakai.** Buka [Prakiraan.ipynb di Colab](https://colab.research.google.com/github/nashathur/Create-Map-IDW/blob/main/Prakiraan.ipynb), lalu jalankan cell-nya dari atas ke bawah:
+
+1. **Install**: memasang package (sekitar setengah menit).
+2. **Form**: pilih opsi peta. Untuk file yang namanya dikenali, bagian "Khusus untuk file yang namanya tidak dikenali" dibiarkan kosong.
+3. **Pilih wilayah**: centang satu atau beberapa provinsi dan/atau kabupaten/kota dari daftar (tahan Ctrl atau Shift untuk memilih beberapa).
+4. **Upload dan jalankan**: pilih file data saat tombol upload muncul. Peta ditampilkan di bawah cell, lalu semua file hasil (PNG, serta CSV dan Word jika dipilih) di-download dengan nama yang mudah dibaca. Jika browser bertanya apakah situs boleh men-download beberapa file, pilih **Izinkan**.
+
+Notebook menjalankan perintah `create_map` yang sama dengan [command line](#menjalankan-dari-command-line), sehingga hasilnya sama. Langkah 1–5 di bawah ini adalah cara lama yang menulis pengaturan sendiri di cell, dan masih bisa dipakai.
+
 ### Langkah 1: Buka Google Colab
 
 Buka [colab.research.google.com](https://colab.research.google.com) dan login dengan akun Google. Lalu, klik **New notebook**.
@@ -33,7 +42,7 @@ Notebook terdiri atas kotak-kotak yang disebut **cell**. Untuk menjalankan cell,
 
 ### Langkah 2: Install package (cell pertama)
 
-Copy baris berikut ke cell pertama, lalu jalankan cell itu. Prosesnya perlu sekitar satu menit. Ulangi langkah ini setiap kali membuka Colab.
+Copy baris berikut ke cell pertama, lalu jalankan cell itu. Prosesnya perlu sekitar setengah menit. Ulangi langkah ini setiap kali membuka Colab.
 
 ```python
 !pip install git+https://github.com/nashathur/Create-Map-IDW.git -q
@@ -55,7 +64,9 @@ cfg.tipe_peta  = ['Curah Hujan']    # 'Curah Hujan', 'Sifat Hujan', atau 'SPI'
 cfg.skala_peta = 'Bulanan'          # 'Bulanan' atau 'Dasarian'
 
 # ===== 2. WILAYAH DAN NAMA STASIUN =====
-cfg.wilayah      = 'Papua Barat, Papua Barat Daya'
+cfg.provinsi     = 'Papua Barat, Papua Barat Daya'
+cfg.kabupaten    = None
+cfg.wilayah      = None                   # deprecated; gunakan provinsi/kabupaten
 cfg.nama_stasiun = 'Stasiun Klimatologi Papua Barat'
 
 # ===== 3. PERIODE YANG DIPETAKAN (muncul di judul) =====
@@ -93,7 +104,7 @@ Setelah cell selesai dijalankan, tombol **Choose Files** akan muncul di bawahnya
 - **Peta** akan tampil di bawah cell. Untuk menyimpannya, klik kanan gambar, lalu pilih **Save image as**.
 - **Laporan Word** (jika `cfg.create_word = True`) tersimpan di panel file Colab. Klik ikon folder 📁 di sisi kiri, klik kanan file `.docx`, lalu pilih **Download**.
 
-Pembuatan peta pertama perlu beberapa menit karena package men-download basemap, template, dan font (sekitar 330 MB). Peta berikutnya dalam sesi Colab yang sama selesai dalam beberapa detik.
+Saat pertama kali dijalankan, package mengunduh batas kabupaten yang diminta dengan detail penuh dan satu file kecil untuk wilayah tetangga berwarna abu-abu. Untuk Papua Barat dan Papua Barat Daya, unduhan ini sekitar 22,4 MB; dengan data kedalaman laut, totalnya sekitar 27 MB. Template, tabel normal, template Word, dan font sudah termasuk di package. Di Colab baru, instalasi perlu sekitar 31–33 detik. Pembuatan satu peta raster setelah unduhan awal perlu sekitar 13–15 detik; peta probabilistik sekitar 74 detik. Waktu dapat berbeda menurut runtime.
 
 Untuk membuat peta lain, ubah pengaturan di cell kedua, lalu jalankan kembali. Cell pertama tidak perlu dijalankan ulang.
 
@@ -109,7 +120,7 @@ Kode pengaturan di atas menggunakan Python. Yang perlu diubah hanya nilai di seb
 | Daftar | diapit kurung siku `[...]`, isi dipisah koma | `cfg.tipe_peta = ['Curah Hujan', 'Sifat Hujan']` |
 
 - Teks setelah tanda `#` hanya berfungsi sebagai catatan dan tidak dijalankan.
-- Tulis pilihan teks dengan ejaan dan huruf kapital yang tepat. Contohnya, gunakan `'Curah Hujan'`, bukan `'curah hujan'`. Nama wilayah boleh memiliki sedikit kesalahan ejaan.
+- Tulis pilihan teks dengan ejaan dan huruf kapital yang tepat. Contohnya, gunakan `'Curah Hujan'`, bukan `'curah hujan'`. Untuk `cfg.provinsi` dan `cfg.kabupaten`, nama harus cocok setelah dibersihkan; nama yang tidak dikenal akan menampilkan saran, tetapi tidak dipilih otomatis. `cfg.wilayah` lama masih memakai pencocokan fuzzy selama satu rilis dan menampilkan `FutureWarning`.
 - Jangan menghapus tanda kutip, kurung siku, atau spasi di awal baris `clear_output()` dan `map_data = ...`.
 - Jika mengisi lebih dari satu tipe, misalnya `['Curah Hujan', 'Sifat Hujan']`, program akan membuat satu peta untuk setiap tipe secara berurutan.
 
@@ -137,7 +148,9 @@ Untuk peta **Dasarian**, isi juga `cfg.dasarian` dengan 1, 2, atau 3. Pada peta 
 | `cfg.jenis_peta` | Jenis peta | `'Prakiraan'` |
 | `cfg.tipe_peta` | Besaran yang akan dipetakan. Tulis dalam kurung siku | `['Curah Hujan']` |
 | `cfg.skala_peta` | Bulanan atau Dasarian (periode sepuluh hari). Normal dan SPI hanya tersedia bulanan | `'Bulanan'` |
-| `cfg.wilayah` | Satu atau beberapa provinsi, **atau** satu atau beberapa kabupaten/kota. Pisahkan nama dengan koma. Jangan mencampur provinsi dengan kabupaten/kota | `'Papua Barat, Papua Barat Daya'`<br>`'Kota Sorong, Sorong'` |
+| `cfg.provinsi` | Satu atau beberapa provinsi. Dapat berupa teks dipisahkan koma atau list. Cocokkan nama persis setelah pembersihan | `'Papua Barat, Papua Barat Daya'` |
+| `cfg.kabupaten` | Satu atau beberapa kabupaten/kota. Dapat berupa teks dipisahkan koma atau list. Bisa digunakan bersama `cfg.provinsi`; hasilnya gabungan. Awalan `Kab`/`Kabupaten` diabaikan, tetapi `Kota` tetap | `['Raja Ampat', 'Kota Sorong']` |
+| `cfg.wilayah` | Deprecated; untuk satu rilis lagi tetap berfungsi dengan pencocokan fuzzy lama dan mengeluarkan `FutureWarning`. Bedanya: jika dua nama sama-sama cocok (misalnya `'Sorong Selatan'`), proses berhenti dengan error, tidak lagi memilih acak; pindahkan nama itu ke `cfg.kabupaten` atau `cfg.provinsi`. Tidak boleh digabung dengan `cfg.provinsi` atau `cfg.kabupaten` | `'Papua Barat, Papua Barat Daya'` |
 | `cfg.nama_stasiun` | Nama kantor yang dicetak dengan huruf kapital di bawah logo BMKG | `'Stasiun Klimatologi Papua Barat'` |
 | `cfg.year`, `cfg.month`, `cfg.dasarian` | Tahun, bulan (1–12), dan Dasarian (1–3) untuk peta. Informasi ini muncul pada judul | `2026`, `1`, `1` |
 | `cfg.year_ver`, `cfg.month_ver`, `cfg.dasarian_ver` | Tanggal versi atau tanggal terbit peta. Tanggal ini ditampilkan sebagai "Versi" atau "Update" pada HTH | `2025`, `12`, `1` |
@@ -170,22 +183,22 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 | `ModuleNotFoundError: No module named 'Main'` | Package belum ter-install atau Colab baru dibuka kembali | Jalankan lagi cell pertama (Langkah 2) |
 | `SyntaxError` atau `NameError` | Pengaturan salah ditulis, misalnya tanda kutip terhapus atau `true` ditulis dengan huruf kecil | Periksa baris yang disebutkan dalam pesan. Lihat [Aturan menulis pengaturan](#aturan-menulis-pengaturan) |
 | `Kolom 'VAL' atau 'CH' tidak ditemukan ...` (atau kolom lain) | File tidak memiliki kolom yang diperlukan untuk peta, atau file yang di-upload tidak sesuai | Pesan akan menampilkan kolom yang tersedia. Bandingkan dengan tabel [File yang perlu di-upload](#file-yang-perlu-di-upload) |
-| `None of the specified wilayah ... found` | Nama wilayah tidak dikenali | Periksa ejaan nama wilayah dan pisahkan setiap nama dengan koma. Jangan mencampur provinsi dengan kabupaten/kota |
+| `RegionError: NOT_FOUND: no kabupaten "..."` (atau `no provinsi "..."`), diikuti saran `did you mean ...?` | Nama pada `cfg.provinsi` atau `cfg.kabupaten` tidak cocok setelah pembersihan dan alias | Pakai salah satu nama yang disarankan. Daftar lengkap: `from Main.static import list_regions; list_regions()` |
 | `Nilai bulan tidak valid` / `Nilai dasarian tidak valid` | Bulan di luar 1–12 atau Dasarian di luar 1–3 | Perbaiki nilai `cfg.month` atau `cfg.dasarian` |
 | `Format file tidak didukung` | File bukan CSV atau Excel | Simpan ulang file dalam format `.csv` atau `.xlsx` |
-| Pembuatan peta pertama berlangsung lama | Package sedang men-download basemap dan template (sekitar 330 MB) | Tunggu sampai proses selesai. Pembuatan peta berikutnya akan lebih cepat |
+| Pembuatan peta pertama berlangsung lama | Package sedang mengunduh batas kabupaten yang diminta dan file wilayah tetangga abu-abu. Papua Barat dan Papua Barat Daya sekitar 22,4 MB; Raja Ampat sekitar 13,7 MB. Kedalaman laut menambah 4,5 MB | Tunggu sampai unduhan selesai. File tetangga abu-abu sendiri sekitar 8,1 MB dan hanya digambar, tidak dihitung |
 | Narasi laporan Word terasa kaku | Layanan AI Gemini mungkin sedang tidak tersedia sehingga program menggunakan narasi template | Jalankan kembali nanti jika ingin mencoba membuat narasi AI |
 
 ## Fitur
 
 - **Jenis peta**: Prakiraan, Analisis, Verifikasi, Probabilistik, Normal, Bias, HTH, dan SPI. Prakiraan, Analisis, Verifikasi, dan Probabilistik tersedia dalam skala *Bulanan* atau *Dasarian*. Normal dan SPI hanya tersedia bulanan.
-- **Pilihan wilayah**: pilih satu atau beberapa provinsi, atau satu atau beberapa kabupaten/kota. Program bisa mencocokkan nama yang sedikit berbeda ejaannya. Peta akan berfokus pada wilayah pilihan, menampilkan nama setiap kabupaten/kota, dan memberi warna abu-abu pada wilayah sekitarnya.
+- **Pilihan wilayah**: gunakan `cfg.provinsi` dan/atau `cfg.kabupaten` untuk memilih gabungan wilayah. Nama dicocokkan tepat setelah pembersihan dan alias; nama tidak dikenal hanya diberi saran, tidak dipilih otomatis. Peta berfokus pada wilayah pilihan, menampilkan nama setiap kabupaten/kota, dan menggambar wilayah tetangga dengan satu file sederhana berwarna abu-abu. Wilayah yang diminta tetap memakai batas detail penuh.
 - **Tampilan resmi**: peta menggunakan template BMKG dan menampilkan legenda, logo, tanggal versi, mata angin, skala, sumber data, serta nama stasiun di bawah logo. Peta Bias menjadi pengecualian: tampilannya polos dengan *colour bar*, tanpa template dan laporan Word.
-- **Warna kedalaman laut**: tampilkan arsiran batimetri/elevasi jika diperlukan. Fitur ini selalu aktif untuk peta Bias.
+- **Warna kedalaman laut**: tampilkan arsiran batimetri/elevasi jika diperlukan. Peta Bias mengikuti pengaturan kedalaman seperti peta lainnya; tampilan Bias tetap polos dengan *colour bar*, tanpa template dan laporan Word.
 - **Nilai verifikasi**: Proportion Correct, Heidke Skill Score, dan Peirce Skill Score. Verifikasi tersedia dengan 9 kelas kuantitatif atau 4 kelas kualitatif.
-- **Laporan Word**: laporan memuat peta, narasi berbahasa Indonesia dari Google Gemini, serta tabel per provinsi yang menunjukkan kelas dominan di setiap kabupaten/kota. Program memeriksa agar narasi menyebut setiap kabupaten/kota dan kategorinya. Jika narasi AI tidak tersedia, program menggunakan narasi template. Laporan HTH memuat daftar semua pos hujan, sedangkan laporan Probabilistik hanya memuat peta.
+- **Laporan Word**: laporan memuat peta, narasi berbahasa Indonesia dari Google Gemini, serta tabel per provinsi yang menunjukkan kelas dominan di setiap kabupaten/kota. Program memeriksa agar narasi menyebut setiap kabupaten/kota dan kategorinya. Jika narasi AI tidak tersedia, program menggunakan narasi template. Laporan HTH memuat daftar pos hujan yang sudah tidak hujan (pos berstatus *Masih Ada Hujan* tidak dicantumkan), sedangkan laporan Probabilistik hanya memuat peta.
 - **Export CSV**: simpan titik grid di dalam wilayah beserta nilainya, provinsi, dan kabupaten/kota.
-- **Proses cepat**: setelah peta pertama selesai, pembuatan satu peta biasanya hanya perlu beberapa detik.
+- **Proses**: pada pengukuran manual di Colab baru (8 Desember 2026), enam peta dalam batch pertama perlu sekitar 166 detik dan batch kedua sekitar 143 detik. Setelah unduhan awal, satu peta raster perlu sekitar 13–15 detik dan peta probabilistik sekitar 74 detik. Waktu bergantung pada runtime.
 
 ### Yang baru
 
@@ -195,6 +208,11 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 - **Pembuatan peta lebih cepat**: program menggambar setiap peta sekali, bukan empat kali. Grid dan *clip mask* disimpan di cache, dan program hanya menggambar bagian raster kedalaman laut yang terlihat.
 - **Laporan Word ditingkatkan**: narasi dan tabel menggunakan definisi kelas yang sama. Tabel pos hujan HTH menggabungkan cell provinsi dan kabupaten yang berulang. Program memeriksa teks AI untuk memastikan setiap kabupaten dan kategori disebutkan sebelum teks digunakan.
 - **Bisa dijalankan di luar Colab**: lihat [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan).
+- **Command line**: jalankan `create_map` langsung dari terminal atau cell Colab setelah instalasi.
+- **Pilihan wilayah**: `cfg.provinsi` dan `cfg.kabupaten` mencocokkan nama setelah pembersihan; keduanya dapat dipakai bersama sebagai gabungan wilayah.
+- **Unduhan lebih kecil**: hanya wilayah yang diminta dan satu file tetangga abu-abu yang diunduh; kedalaman laut diunduh saat digunakan.
+- **Font Liberation Sans**: teks pada peta memakai Liberation Sans (lisensi SIL Open Font License) yang sudah termasuk di package, sehingga font tidak perlu di-download. Ukuran hurufnya sama dengan Arial; nama kabupaten/kota sedikit lebih tipis dari sebelumnya. Laporan Word tetap memakai Times New Roman.
+- **Bias dan kedalaman**: peta Bias mengikuti pengaturan kedalaman laut seperti peta lain.
 - **Bug fix**: program kini menangani file HTH dengan pemisah `;` dan batas wilayah SPI. Judul HTH juga tidak lagi mengulang kata "Provinsi".
 
 ## Untuk pengguna lanjutan
@@ -211,8 +229,49 @@ Fungsi `execute()` mengembalikan sebuah dict. Peta jadi tersedia sebagai gambar 
 |---|---|---|
 | `cfg.kolom`, `cfg.kolom_pembanding` | `None` (otomatis) | Memilih kolom nilai pada file utama atau file pembanding jika file memiliki beberapa kolom. Berlaku untuk Prakiraan, Analisis, Verifikasi, dan Bias. Probabilistik, Normal, dan HTH selalu membaca kolom yang tercantum pada tabel [File yang perlu di-upload](#file-yang-perlu-di-upload) |
 | `cfg.ask_upload` | `True` | Jika diatur ke `False`, program menggunakan file yang ditentukan melalui `cfg.file_prakiraan`, `cfg.file_analisis`, dan `cfg.file_hth`, tanpa membuka jendela upload |
-| `cfg.output_dir` | `None` | Folder yang sudah tersedia untuk menyimpan hasil Word dan CSV (`/content` di Colab, atau folder kerja di tempat lain) |
+| `cfg.output_dir` | `None` | Folder yang sudah tersedia untuk menyimpan hasil Word dan CSV (gambar peta tetap dikembalikan oleh `execute()`); `None` berarti `/content` di Colab atau folder kerja di tempat lain |
 | `cfg.skip_logging` | `False` | Jika diatur ke `True`, program tidak mencatat penggunaan ke `execution_log.csv` (lihat di bawah) |
+
+### Nama fungsi `create_map`
+
+`from Main import create_map` sekarang memanggil fungsi untuk menjalankan satu peta dengan signature `create_map(entry, paths, provinsi, kabupaten, out_dir, taken=())`; fungsi ini mengembalikan nama peta, daftar file, dan waktu proses dalam detik. Fungsi penggambar di `Main.map_creation` berganti nama menjadi `draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200)` dan `draw_scatter_map(df, value, jenis, colors, info)`. Nama lama `Main.map_creation.create_map(*args, **kwargs)` dan `create_scatter_map(*args, **kwargs)` masih berfungsi sementara dan mengeluarkan `DeprecationWarning`.
+
+### Menjalankan dari command line
+
+Install package:
+
+```bash
+pip install git+https://github.com/nashathur/Create-Map-IDW.git
+```
+
+Satu wilayah provinsi:
+
+```bash
+create_map pch_ensMean.2026.01_ver_2025.12.01.csv --provinsi "Papua Barat, Papua Barat Daya"
+```
+
+Satu kabupaten, atau gabungan provinsi dan kabupaten:
+
+```bash
+create_map pch_ensMean.2026.01_ver_2025.12.01.csv --kabupaten "Raja Ampat"
+create_map pch_ensMean.2026.01_ver_2025.12.01.csv --provinsi "Papua Barat" --kabupaten "Raja Ampat"
+```
+
+Nama wilayah wajib diberikan saat membuat peta. `--list-regions` menampilkan nama yang tersedia. Nama dicocokkan persis setelah pembersihan (huruf besar/kecil dan tanda baca diabaikan; awalan `Kab` atau `Kabupaten` diabaikan, sedangkan `Kota` tetap dipakai). Alias pendek dari tabel alias juga dikenali, misalnya `Pangkep`. Nama yang tidak dikenal menghentikan proses dengan baris `ERROR` yang memberi saran nama; program tidak memilih saran secara otomatis.
+
+Nama file yang dikenali akan dideteksi otomatis. File prakiraan dan analisis CH untuk tahun, bulan, dan dasarian yang sama juga menyediakan peta VER dan BIAS. `--list` menampilkan peta yang terdeteksi; `--maps` memilih kode peta, dan `--all-versions` menyertakan versi cadangan.
+
+Untuk file dengan nama bebas, tentukan perannya dengan `--forecast FILE` (prakiraan) atau `--analysis FILE` (analisis), atau dengan `--jenis`. File HTH diberikan sebagai file biasa (tanpa `--forecast` atau `--analysis`) dengan `--jenis HTH`; file probabilistik `--jenis Probabilistik`, dan Sifat Hujan atau SPI memerlukan `--tipe`. Isi juga `--year` dan `--month` (ditambah `--dasarian` untuk peta dasarian); file prakiraan, probabilistik, dan HTH juga memerlukan `--version YYYY-MM-DD`. Peta Normal dapat dibuat tanpa file dengan `--jenis Normal` serta `--year` dan `--month`.
+
+Opsi lain: `--station`, `--out`, `--png-only`, `--no-depth`, `--word`, `--csv`, dan `--verif-mode`. `--word` bersama Bias tidak membuat laporan Word untuk Bias dan menampilkan baris `WARN`; jika hanya Bias yang dipilih, atau jika dipakai bersama `--png-only`, perintah berhenti dengan error.
+
+Saat membuat peta, stdout hanya berisi path file yang dibuat. `--list` dan `--list-regions` menampilkan daftar ke stdout. Kode keluar `0` berarti semua berhasil, `1` berarti ada peta yang gagal dibuat atau terjadi error internal (baris error-nya menyebut file log), dan `2` berarti argumen tidak valid atau file masukan tidak ditemukan. Error ditulis dalam satu baris `ERROR create_map <CODE>: ... | fix: ...`. Atur `CREATE_MAP_IDW_NO_LOG=1` untuk menonaktifkan execution log.
+
+Di Colab, setelah cell instalasi, jalankan perintah dalam cell seperti berikut. Upload file terlebih dahulu ke `/content` melalui panel **Files**:
+
+```bash
+!create_map pch_ensMean.2026.01_ver_2025.12.01.csv --provinsi "Papua Barat, Papua Barat Daya"
+```
 
 ### Menjalankan di komputer sendiri
 
@@ -229,7 +288,9 @@ cfg.ask_upload = False
 cfg.file_prakiraan = 'pch_ensMean.2026.01_ver_2025.12.01.csv'
 cfg.output_dir = '.'               # folder harus sudah ada
 cfg.jenis_peta, cfg.tipe_peta, cfg.skala_peta = 'Prakiraan', ['Curah Hujan'], 'Bulanan'
-cfg.wilayah = 'Papua Barat, Papua Barat Daya'
+cfg.wilayah = None
+cfg.provinsi = 'Papua Barat, Papua Barat Daya'
+cfg.kabupaten = None
 cfg.year, cfg.month, cfg.dasarian = 2026, 1, 1
 cfg.year_ver, cfg.month_ver, cfg.dasarian_ver = 2025, 12, 1
 cfg.hgt = True
@@ -238,7 +299,7 @@ map_data = execute('Prakiraan', 'Curah Hujan', 'Bulanan', 1)
 map_data['image'].save('prakiraan_ch.png')
 ```
 
-Basemap, template, dan font (sekitar 330 MB, termasuk raster kedalaman laut) di-download satu kali ke `~/.create_map_idw/static_data`. Atur `CREATE_MAP_IDW_CACHE_DIR` jika ingin menyimpannya di lokasi lain. Atur `GEMINI_API_KEY` jika ingin menggunakan API key Gemini sendiri untuk membuat narasi.
+Data batas wilayah yang diminta dan file tetangga abu-abu disimpan di `~/.create_map_idw/static_data` (kecuali cache diarahkan ulang; jika folder itu tidak dapat ditulis, package memakai folder sementara). Papua Barat dan Papua Barat Daya beserta file abu-abunya sekitar 22,4 MB; Raja Ampat beserta file abu-abunya sekitar 13,7 MB. Raster kedalaman laut `hgt_v2.tif` berukuran 4,5 MB dan diunduh hanya jika kedalaman diaktifkan. Template, tabel normal, template Word, dan font sudah termasuk dalam package. Atur `CREATE_MAP_IDW_CACHE_DIR` untuk memilih folder cache lain. Atur `GEMINI_API_KEY` jika ingin menggunakan API key Gemini sendiri untuk membuat narasi.
 
 ### Development
 
