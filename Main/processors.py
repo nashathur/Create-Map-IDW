@@ -520,14 +520,14 @@ def bias_map():
     color = ['#af3547', '#c74651', '#dc5b5e', '#ea7972', '#f19580', '#f5ae8a', '#f7c69a', '#ffffff', '#ffffff', '#bbe3f0', '#95d8ee', '#62cdef', '#34c0ec', '#0cafe4', '#0094d2', '#0074bc']
     value = 'bias'
     jenis = 'BIAS'
-    def add_hgt(fig, ax):
+    def before_save(fig, ax):
         # Bias draws the depth layer only when draw_map does (cfg.hgt on and
         # not png_only), like every other map type.
         status_update("Saving bias map")
 
     status_update("Creating bias map")
-    # add_hgt runs inside draw_map, just before its one save.
-    plot_data = draw_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
+    # before_save runs inside draw_map, just before its one save.
+    plot_data = draw_map(merged_df, value, jenis, color, levels, info, decorate=before_save)
     fig = plot_data['fig']
     plt.close(fig)
     return plot_data

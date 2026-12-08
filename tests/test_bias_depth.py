@@ -17,7 +17,9 @@ def test_bias_decorate_does_not_draw_depth(monkeypatch):
     monkeypatch.setattr(cfg, "kolom_pembanding", None)
 
     depth_calls, messages = [], []
-    monkeypatch.setattr(map_creation, "show_hgt", lambda ax, *a, **k: depth_calls.append(ax))
+    record = lambda ax, *a, **k: depth_calls.append(ax)
+    monkeypatch.setattr(map_creation, "show_hgt", record)
+    monkeypatch.setattr(processors, "show_hgt", record, raising=False)
     monkeypatch.setattr(processors, "status_update", messages.append)
 
     def fake_draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):

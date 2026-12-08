@@ -484,7 +484,7 @@ def draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     raster, region outline (plus the Probabilistik grid or the Bias colour bar),
     extent, kabupaten labels, neighbouring regions, ocean depth layer (cfg.hgt),
     lon/lat ticks, then decorate(fig, ax) if given, then the save. A caller that
-    adds its own artists (Verifikasi's metric box, Bias's ocean depth layer) passes
+    adds its own artists (Verifikasi's metric box, Bias's status line) passes
     them as `decorate`, so they are in the one saved image.
     """
     if value not in df.columns:
