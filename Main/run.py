@@ -1,7 +1,9 @@
 """Turn input files into map entries, and run one entry into its output files.
 
-resolve_inputs(files, ...) -> (entries, paths): what maps the files offer.
-create_map(entry, paths, provinsi, kabupaten, out_dir) -> (name, files, seconds):
+create_map(jenis_peta, tipe_peta, skala_peta, ...) -> files: the notebook's one
+    call; plain settings in, upload, map, display and downloads handled here.
+resolve_inputs(files, ...) -> (entries, paths): what maps the files offer (CLI).
+run_entry(entry, paths, provinsi, kabupaten, out_dir) -> (name, files, seconds):
     set cfg, call execute(), save the PNGs, move the CSV/Word files under
     readable names, and check every requested output was made.
 """
@@ -20,9 +22,10 @@ from .filenames import MAPS, PROB_COLUMNS, dasarian_of_day, detect_maps, parse_f
 from .utils import dasarian_romawi, number_to_bulan, standard_column
 
 
-MAPS_ALL = dict(MAPS, NOR=('Normal', 'Curah Hujan'))
+# PSPI (Prakiraan SPI) is made only by create_map(); no file name offers it.
+MAPS_ALL = dict(MAPS, NOR=('Normal', 'Curah Hujan'), PSPI=('Prakiraan', 'SPI'))
 PROB_KEYS = ('b50', 'b100', 'b150', 'a50', 'a100', 'a150')
-WITH_VERSION = ('PCH', 'PSH', 'PROB', 'VER', 'BIAS', 'HTH')
+WITH_VERSION = ('PCH', 'PSH', 'PSPI', 'PROB', 'VER', 'BIAS', 'HTH')
 ROLES = ('prakiraan', 'analisis', 'hth')
 _DEFAULT_STASIUN = cfg.nama_stasiun
 
@@ -294,7 +297,7 @@ def expected_outputs(entry):
 # ONE ENTRY: OUTPUT FILES
 # =============================================================================
 
-def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
+def run_entry(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     """Run one resolved map entry; return its readable name, files and seconds."""
     if not isinstance(entry, dict):
         raise ValueError("entry must be a dict")
@@ -370,7 +373,7 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
 
     os.makedirs(out_dir, exist_ok=True)
     raw_dir = tempfile.mkdtemp(prefix='.raw-', dir=out_dir)  # execute() writes CSV/Word here
-    output_was_final = cfg.output_is_final
+    saved_cfg = (cfg.output_is_final, cfg.output_dir, cfg.ask_upload)
     figures_before = set(plt.get_fignums())
     start = time.time()
     data = None
@@ -483,8 +486,9 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
                 if os.path.isdir(raw_dir) and not os.listdir(raw_dir):
                     os.rmdir(raw_dir)
     finally:
-        # Scoped to this call: a later direct execute() reports its CSV path again.
-        cfg.output_is_final = output_was_final
+        # Scoped to this call: a later direct execute() in the same kernel asks
+        # for uploads, writes to its usual folder and reports its CSV path again.
+        cfg.output_is_final, cfg.output_dir, cfg.ask_upload = saved_cfg
     seconds = time.time() - start
 
     files = [path for _, _, path in outputs]
@@ -506,3 +510,143 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     if missing:
         raise MissingOutputs(name, files, missing, seconds)
     return name, files, seconds
+
+
+# =============================================================================
+# THE NOTEBOOK'S ONE CALL
+# =============================================================================
+
+# (jenis_peta, tipe_peta) -> map code; the other jenis have one map each.
+_CODE_BY_TIPE = {('Prakiraan', 'Curah Hujan'): 'PCH', ('Prakiraan', 'Sifat Hujan'): 'PSH',
+                 ('Prakiraan', 'SPI'): 'PSPI', ('Analisis', 'Curah Hujan'): 'ACH',
+                 ('Analisis', 'Sifat Hujan'): 'ASH', ('Analisis', 'SPI'): 'SPI'}
+_CODE_BY_JENIS = {'Probabilistik': 'PROB', 'Verifikasi': 'VER', 'Bias': 'BIAS',
+                  'HTH': 'HTH', 'Normal': 'NOR'}
+
+
+def create_map(jenis_peta, tipe_peta='Curah Hujan', skala_peta='Bulanan',
+               provinsi='', kabupaten='', nama_stasiun=None,
+               year=None, month=None, dasarian=None,
+               year_ver=None, month_ver=None, dasarian_ver=None,
+               hgt=True, png_only=False, create_word=False, export_csv=False,
+               verif_mode='kuantitatif',
+               file_prakiraan=None, file_analisis=None, file_hth=None, out_dir='hasil_peta'):
+    """Make one map from plain settings; return the paths of the files made.
+
+    The settings are the old cfg fields, typed in full (the file names are not
+    read). Files not given are asked for with an upload prompt. In a notebook
+    the cell's earlier output (pip install) is cleared first, the map is shown
+    under the cell and every file made is downloaded.
+    """
+    from .static import resolve_region
+    from .upload import upload_files
+    from .config import download_in_notebook, in_notebook_kernel, show_in_notebook
+
+    if in_notebook_kernel():
+        from IPython.display import clear_output
+        clear_output()  # drop the pip install lines above, as the old notebook did
+
+    if jenis_peta in _CODE_BY_JENIS:
+        code = _CODE_BY_JENIS[jenis_peta]
+    elif (jenis_peta, tipe_peta) in _CODE_BY_TIPE:
+        code = _CODE_BY_TIPE[(jenis_peta, tipe_peta)]
+    elif jenis_peta in ('Prakiraan', 'Analisis'):
+        raise ValueError(f"tipe_peta {tipe_peta!r} tidak dikenal; pilih 'Curah Hujan', 'Sifat Hujan' atau 'SPI'")
+    else:
+        raise ValueError(f"jenis_peta {jenis_peta!r} tidak dikenal; pilih "
+                         "Prakiraan, Analisis, Verifikasi, Probabilistik, Normal, Bias atau HTH")
+    # SPI and Normal are monthly only.
+    skala = 'Bulanan' if code in ('SPI', 'PSPI', 'NOR') else skala_peta
+    if skala not in ('Bulanan', 'Dasarian'):
+        raise ValueError(f"skala_peta {skala_peta!r} tidak dikenal; pilih 'Bulanan' atau 'Dasarian'")
+
+    needed = [('year', year, 1, 9999), ('month', month, 1, 12)]
+    if skala == 'Dasarian':
+        needed.append(('dasarian', dasarian, 1, 3))
+    if code in WITH_VERSION:
+        needed += [('year_ver', year_ver, 1, 9999), ('month_ver', month_ver, 1, 12),
+                   ('dasarian_ver', dasarian_ver, 1, 3)]
+    period = {}
+    for field, value, low, high in needed:
+        if value is None or str(value).strip() == '':
+            raise ValueError(f"{field} belum diisi")
+        if isinstance(value, float) and not value.is_integer():  # int(11.9) would be 11
+            raise ValueError(f"{field} harus bilangan bulat, bukan {value!r}")
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{field} harus angka, bukan {value!r}") from None
+        if not low <= number <= high:
+            raise ValueError(f"{field} harus antara {low} dan {high}, bukan {number}")
+        period[field] = number
+
+    verif_mode = str(verif_mode).strip().lower()
+    if verif_mode not in ('kuantitatif', 'kualitatif'):
+        raise ValueError(f"verif_mode {verif_mode!r} tidak dikenal; pilih 'kuantitatif' atau 'kualitatif'")
+    # As in the old cfg flow: PNG-only drops the depth layer and the Word report,
+    # and Bias has no Word report.
+    word = bool(create_word) and not png_only
+    if word and code == 'BIAS':
+        print('WARN create_map WORD_SKIPPED: no Word file for Bias maps | fix: none needed')
+        word = False
+
+    resolve_region(provinsi, kabupaten)  # stop on a bad region name before any upload
+
+    roles = {'PCH': ['prakiraan'], 'PSH': ['prakiraan'], 'PSPI': ['prakiraan'],
+             'PROB': ['prakiraan'], 'ACH': ['analisis'], 'ASH': ['analisis'],
+             'SPI': ['analisis'], 'VER': ['prakiraan', 'analisis'],
+             'BIAS': ['prakiraan', 'analisis'], 'HTH': ['hth'], 'NOR': []}[code]
+    paths = {'prakiraan': file_prakiraan, 'analisis': file_analisis, 'hth': file_hth}
+    missing = [role for role in roles if not paths[role]]
+    if missing:
+        # upload_files() asks for every file the cfg.jenis_peta needs; with one of
+        # Verifikasi/Bias's two files given, ask as the jenis that needs only the other.
+        ask_as = jenis_peta if missing == roles else {
+            'prakiraan': 'Prakiraan', 'analisis': 'Analisis', 'hth': 'HTH'}[missing[0]]
+        saved = (cfg.jenis_peta, cfg.ask_upload)
+        try:
+            cfg.jenis_peta, cfg.ask_upload = ask_as, True
+            upload_files()
+            for role in missing:
+                paths[role] = getattr(cfg, f'file_{role}')
+        finally:
+            cfg.jenis_peta, cfg.ask_upload = saved
+    for role in roles:
+        if not paths[role]:
+            raise FileNotFoundError(f"file {role} belum di-upload")
+    paths = {role: os.path.abspath(paths[role]) for role in roles}
+    for path in paths.values():
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+
+    entry = dict(code=code, skala=skala, year=period['year'], month=period['month'],
+                 dasarian=period.get('dasarian'), year_ver=period.get('year_ver'),
+                 month_ver=period.get('month_ver'), dasarian_ver=period.get('dasarian_ver'),
+                 version_day=None, kolom=None, kolom_pembanding=None,
+                 opsi={'png': bool(png_only), 'laut': bool(hgt), 'word': word,
+                       'csv': bool(export_csv), 'verif_mode': verif_mode})
+    if nama_stasiun:
+        entry['opsi']['stasiun'] = nama_stasiun
+    if code in ('VER', 'BIAS'):
+        entry.update(role=None, file='prakiraan', file_pembanding='analisis')
+    elif code == 'NOR':
+        entry.update(role=None, file=None, file_pembanding=None)
+    else:
+        entry.update(role=roles[0], file=roles[0], file_pembanding=None)
+
+    try:
+        _, files, _ = run_entry(entry, paths, provinsi, kabupaten, out_dir)
+    except MissingOutputs as exc:
+        files = exc.files
+        for kind, label, reason in exc.missing:
+            print(f"WARN create_map TOOL_FAILED: {reason} | fix: check the message above")
+    files = [os.path.abspath(path) for path in files]
+    print()
+    for path in files:
+        # Templated maps and Bias are shown by execute(); other PNG-only ones are not.
+        if png_only and code != 'BIAS' and path.lower().endswith('.png') and in_notebook_kernel():
+            from .utils import load_image_to_memory
+            show_in_notebook(load_image_to_memory(path))
+        if not download_in_notebook(path):
+            print(f"Saved: {path}")
+    return files

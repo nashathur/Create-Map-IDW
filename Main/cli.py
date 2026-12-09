@@ -223,7 +223,7 @@ def main(argv=None):
             except OSError:
                 before = set()
             try:
-                name, files, _ = run.create_map(resolved, paths, provinsi, kabupaten, out_dir, taken=tuple(taken))
+                name, files, _ = run.run_entry(resolved, paths, provinsi, kabupaten, out_dir, taken=tuple(taken))
                 _end_line(tee)
                 made.extend(os.path.abspath(path) for path in files)
                 taken.append(name)

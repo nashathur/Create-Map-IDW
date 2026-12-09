@@ -247,7 +247,8 @@ def arrange_word(map_data):
         doc.save(output_path)
 
         status_update(f"Word exported: {os.path.basename(output_path)}")
-        if not download_in_notebook(output_path):
+        # Not final: create_map moves the file and offers it under its readable name.
+        if cfg.output_is_final and not download_in_notebook(output_path):
             status_update(f"Word document saved to: {output_path}")
         return output_path
 

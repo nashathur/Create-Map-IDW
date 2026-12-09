@@ -25,14 +25,13 @@ Semua gambar berikut dibuat oleh package ini menggunakan file BMKG asli, tanpa e
 
 Siapkan akun Google dan file data. Tidak ada yang perlu di-install di komputer.
 
-**Cara tercepat: notebook siap pakai.** Buka [Prakiraan.ipynb di Colab](https://colab.research.google.com/github/nashathur/Create-Map-IDW/blob/main/Prakiraan.ipynb), lalu jalankan cell-nya dari atas ke bawah:
+**Cara tercepat: notebook siap pakai.** Buka [Prakiraan.ipynb di Colab](https://colab.research.google.com/github/nashathur/Create-Map-IDW/blob/main/Prakiraan.ipynb). Notebook ini hanya berisi satu cell:
 
-1. **Install**: memasang package (sekitar setengah menit).
-2. **Form**: pilih opsi peta. Untuk file yang namanya dikenali, bagian "Khusus untuk file yang namanya tidak dikenali" dibiarkan kosong.
-3. **Pilih wilayah**: centang satu atau beberapa provinsi dan/atau kabupaten/kota dari daftar (tahan Ctrl atau Shift untuk memilih beberapa).
-4. **Upload dan jalankan**: pilih file data saat tombol upload muncul. Peta ditampilkan di bawah cell, lalu semua file hasil (PNG, serta CSV dan Word jika dipilih) di-download dengan nama yang mudah dibaca. Jika browser bertanya apakah situs boleh men-download beberapa file, pilih **Izinkan**.
+1. Ubah pengaturan di cell (jenis peta, wilayah, periode, versi, opsi). Setiap baris punya penjelasan singkat.
+2. Jalankan cell. Pengaturan diperiksa dulu, lalu tombol **Browse** muncul untuk upload file (peta Verifikasi dan Bias meminta dua file; peta Normal tidak meminta file).
+3. Peta ditampilkan di bawah cell, lalu semua file hasil (PNG, serta CSV dan Word jika dipilih) di-download dengan nama yang mudah dibaca. Jika browser bertanya apakah situs boleh men-download beberapa file, pilih **Izinkan**.
 
-Notebook menjalankan perintah `create_map` yang sama dengan [command line](#menjalankan-dari-command-line), sehingga hasilnya sama. Langkah 1–5 di bawah ini adalah cara lama yang menulis pengaturan sendiri di cell, dan masih bisa dipakai.
+Cell itu memanggil `create_map(...)` dengan pengaturan yang ditulis langsung; tahun, bulan, dasarian dan versi selalu diisi sendiri, tidak dibaca dari nama file. Langkah 1–5 di bawah ini adalah cara lama dengan `cfg` dan `execute()`, dan masih bisa dipakai.
 
 ### Langkah 1: Buka Google Colab
 
@@ -234,7 +233,7 @@ Fungsi `execute()` mengembalikan sebuah dict. Peta jadi tersedia sebagai gambar 
 
 ### Nama fungsi `create_map`
 
-`from Main import create_map` sekarang memanggil fungsi untuk menjalankan satu peta dengan signature `create_map(entry, paths, provinsi, kabupaten, out_dir, taken=())`; fungsi ini mengembalikan nama peta, daftar file, dan waktu proses dalam detik. Fungsi penggambar di `Main.map_creation` berganti nama menjadi `draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200)` dan `draw_scatter_map(df, value, jenis, colors, info)`. Nama lama `Main.map_creation.create_map(*args, **kwargs)` dan `create_scatter_map(*args, **kwargs)` masih berfungsi sementara dan mengeluarkan `DeprecationWarning`.
+`from Main import create_map` membuat satu peta dari pengaturan biasa: `create_map(jenis_peta, tipe_peta='Curah Hujan', skala_peta='Bulanan', provinsi='', kabupaten='', nama_stasiun=None, year=None, month=None, dasarian=None, year_ver=None, month_ver=None, dasarian_ver=None, hgt=True, png_only=False, create_word=False, export_csv=False, verif_mode='kuantitatif', file_prakiraan=None, file_analisis=None, file_hth=None, out_dir='hasil_peta')`. Nama pengaturannya sama dengan field `cfg`. File yang tidak diberikan diminta lewat upload; fungsi ini mengembalikan daftar file yang dibuat, dan di notebook menampilkan peta serta men-download file-nya. Fungsi untuk menjalankan satu entri hasil `resolve_inputs` (dipakai command line) sekarang bernama `Main.run.run_entry(entry, paths, provinsi, kabupaten, out_dir, taken=())`. Fungsi penggambar di `Main.map_creation` berganti nama menjadi `draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200)` dan `draw_scatter_map(df, value, jenis, colors, info)`. Nama lama `Main.map_creation.create_map(*args, **kwargs)` dan `create_scatter_map(*args, **kwargs)` masih berfungsi sementara dan mengeluarkan `DeprecationWarning`.
 
 ### Menjalankan dari command line
 

@@ -119,7 +119,7 @@ def _pair_with_word(tmp_path, monkeypatch, *extra):
             files.append(str(path))
         return entry["code"], files, 0.0
 
-    monkeypatch.setattr(run, "create_map", create_map)
+    monkeypatch.setattr(run, "run_entry", create_map)
     code = cli.main([source, analysis, "--word", "--provinsi", "Papua Barat",
                      "--out", str(tmp_path / "out"), *extra])
     return code, observed
@@ -179,7 +179,7 @@ def test_no_depth_is_passed_to_bias(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "resolve_inputs", lambda *a, **k: ([entry], {}))
     _region(monkeypatch)
     observed = []
-    monkeypatch.setattr(run, "create_map", lambda *args, **kwargs:
+    monkeypatch.setattr(run, "run_entry", lambda *args, **kwargs:
                         observed.append(args[0]) or ("bias", [], 0.0))
     assert cli.main(["--maps", "BIAS", "--no-depth", "--provinsi", "Papua Barat",
                      "--out", str(tmp_path)]) == 0
@@ -213,7 +213,7 @@ def test_normal_without_file_runs(tmp_path, monkeypatch, capsys):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"png")
         return "Normal", [str(output)], 0.0
-    monkeypatch.setattr(run, "create_map", create_map)
+    monkeypatch.setattr(run, "run_entry", create_map)
     assert cli.main(["--jenis", "Normal", "--year", "2026", "--month", "2",
                      "--provinsi", "Papua Barat", "--out", str(tmp_path)]) == 0
     result = capsys.readouterr()
@@ -227,7 +227,7 @@ def test_normal_without_file_runs(tmp_path, monkeypatch, capsys):
 def test_probabilistic_png_only_reports_all_six_existing_files(tmp_path, monkeypatch, capsys):
     source = _input(tmp_path / "forecast.csv", "LON,LAT,b50,b100,b150,a50,a100,a150")
     _region(monkeypatch)
-    monkeypatch.setattr(run, "create_map", lambda entry, paths, provinsi, kabupaten, out_dir, taken=():
+    monkeypatch.setattr(run, "run_entry", lambda entry, paths, provinsi, kabupaten, out_dir, taken=():
                         _fake_outputs(entry, out_dir))
     args = [source, "--jenis", "Probabilistik", "--year", "2026", "--month", "2",
             "--version", "2026-01-01", "--png-only", "--provinsi", "Papua Barat", "--out", str(tmp_path)]
@@ -260,7 +260,7 @@ def test_word_failure_keeps_partial_files_and_prints_error(tmp_path, monkeypatch
     partial.write_bytes(b"png")
     def fail(*args, **kwargs):
         raise run.MissingOutputs("report", [str(partial)], [("word", "", "Word not produced")], 0.1)
-    monkeypatch.setattr(run, "create_map", fail)
+    monkeypatch.setattr(run, "run_entry", fail)
     code = cli.main([source, "--provinsi", "Papua Barat", "--word", "--out", str(tmp_path)])
     result = capsys.readouterr()
     assert code == 1
@@ -274,7 +274,7 @@ def test_map_exception_writes_traceback_log(tmp_path, monkeypatch, capsys):
     source = _input(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv")
     _region(monkeypatch)
     monkeypatch.setattr(cli.tempfile, "gettempdir", lambda: str(tmp_path))
-    monkeypatch.setattr(run, "create_map", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("map crashed")))
+    monkeypatch.setattr(run, "run_entry", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("map crashed")))
     assert cli.main([source, "--provinsi", "Papua Barat", "--out", str(tmp_path)]) == 1
     result = capsys.readouterr()
     assert result.out == ""
@@ -293,7 +293,7 @@ def test_traceback_logs_keep_only_last_50(tmp_path, monkeypatch):
         (log_dir / f"old-{index}.log").write_text("old\n", encoding="utf-8")
     source = _input(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv")
     _region(monkeypatch)
-    monkeypatch.setattr(run, "create_map", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("latest")))
+    monkeypatch.setattr(run, "run_entry", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("latest")))
     assert cli.main([source, "--provinsi", "Papua Barat", "--out", str(tmp_path)]) == 1
     logs = list(log_dir.glob("*.log"))
     assert len(logs) == 50
@@ -309,7 +309,7 @@ def test_cli_arguments_match_direct_create_map_call(tmp_path, monkeypatch, capsy
     def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
         seen.append((entry, paths, provinsi, kabupaten, out_dir, taken))
         return "map", [], 0.0
-    monkeypatch.setattr(run, "create_map", create_map)
+    monkeypatch.setattr(run, "run_entry", create_map)
     common = ["--provinsi", "Papua Barat, Papua Barat Daya", "--out", str(tmp_path), "--station", "Station X"]
     assert cli.main([detected, *common]) == 0
     direct_entries, direct_paths = run.resolve_inputs([detected])
@@ -369,7 +369,7 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     if entry["opsi"]["word"]:
         raise run.MissingOutputs("map", files, [("word", "", "forced")], 0.0)
     return "map", files, 0.0
-run.create_map = create_map
+run.run_entry = create_map
 raise SystemExit(cli.main(sys.argv[1:]))
 '''
     command = [sys.executable, "-c", bootstrap, source, "--year", "2026", "--month", "1",
@@ -425,7 +425,7 @@ def test_failed_map_reports_files_it_made_and_status_line_ends(tmp_path, monkeyp
         Path(out_dir, "b.png").write_bytes(b"x")
         Path(out_dir, "a.png").write_bytes(b"x")
         raise RuntimeError("crashed")
-    monkeypatch.setattr(run, "create_map", crash)
+    monkeypatch.setattr(run, "run_entry", crash)
     assert cli.main([source, "--provinsi", "Papua Barat", "--out", str(out)]) == 1
     result = capsys.readouterr()
     assert result.out.splitlines() == [str(out / "a.png"), str(out / "b.png")]
@@ -437,7 +437,7 @@ def test_keyboard_interrupt_reports_paths_and_exits_130(tmp_path, monkeypatch, c
     _region(monkeypatch)
     def interrupt(entry, paths, provinsi, kabupaten, out_dir, taken=()):
         raise KeyboardInterrupt
-    monkeypatch.setattr(run, "create_map", interrupt)
+    monkeypatch.setattr(run, "run_entry", interrupt)
     assert cli.main([source, "--provinsi", "Papua Barat", "--out", str(tmp_path)]) == 130
     result = capsys.readouterr()
     assert result.out == ""
@@ -463,7 +463,7 @@ logger.log_execution = lambda *a, **k: None
 static.resolve_region = lambda *a, **k: object()
 def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
 %s
-run.create_map = create_map
+run.run_entry = create_map
 raise SystemExit(cli.main(sys.argv[1:]))
 '''
 

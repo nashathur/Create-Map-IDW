@@ -7,7 +7,7 @@ This file describes the codebase structure, conventions, and development workflo
 **Create-Map-IDW** is a Python package for automated weather map generation, developed for BMKG (Badan Meteorologi, Klimatologi, dan Geofisika) — specifically the Papua Barat and Papua Barat Daya regional offices. It is designed to run in **Google Colab** and produces publication-ready weather maps using PCHIP spatial interpolation (the package name still says IDW, its original method).
 
 - **Package name:** `create-map-idw`
-- **Version:** 1.0.0
+- **Version:** 1.2.0
 - **Python requirement:** >=3.9
 - **Primary language:** Python
 - **Deployment target:** Google Colab notebooks
@@ -20,6 +20,10 @@ This file describes the codebase structure, conventions, and development workflo
 Create-Map-IDW/
 ├── Main/                          # Core package
 │   ├── __init__.py                # Public API, execute() entry point
+│   ├── run.py                     # create_map(...) one call; resolve_inputs/run_entry for the CLI
+│   ├── cli.py                     # `create_map` command line
+│   ├── filenames.py               # Recognise BMKG input file names, offer maps
+│   ├── stress.py                  # Random-config stress test
 │   ├── config.py                  # Global cfg class + static file URLs
 │   ├── logger.py                  # GitHub API execution logging
 │   ├── map_creation.py            # Core map rendering (PCHIP raster, scatter)
@@ -32,7 +36,8 @@ Create-Map-IDW/
 │   ├── utils.py                   # Data loaders, metrics, helpers
 │   ├── word.py                    # Word document generation (.docx)
 │   └── unused.py                  # Archived/deprecated code
-├── Prakiraan.ipynb                # Google Colab notebook for end users
+├── Prakiraan.ipynb                # Colab notebook for staff: one cell of settings + create_map(...)
+├── tools/                         # diffcheck (old vs new output), fixture and asset builders
 ├── execution_log.csv              # Auto-committed execution history log
 ├── pyproject.toml                 # Build config and dependencies
 ├── README.md                      # User-facing installation/usage guide
@@ -103,6 +108,12 @@ cfg.file_hth       = None     # Path to uploaded HTH file
 `cfg` uses class-level attributes (no instantiation needed). Fields `peta`, `tipe`, `skala`, and `month` are set internally by `execute()` — do not set these directly.
 
 ---
+
+## Entry points
+
+- **Notebook:** `create_map(jenis_peta, tipe_peta, skala_peta, provinsi=..., year=..., ...)` in `run.py` takes the cfg fields as plain arguments (period and version always typed), asks for uploads, runs `run_entry`, shows the map and downloads the files. The notebook holds only those settings; keep any new behaviour inside the package.
+- **CLI:** `create_map FILE... --provinsi ...` (`cli.main`) reads the period from the file names via `resolve_inputs`, then calls `run_entry` per map.
+- **Legacy:** set `cfg.*` and call `execute()` (below). `run_entry` sets every cfg field it uses and restores `output_is_final`, `output_dir` and `ask_upload`, so the paths can be mixed in one kernel.
 
 ## Execution Flow
 

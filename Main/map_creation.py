@@ -724,9 +724,9 @@ def _export_csv(plot_data):
     export_df.to_csv(csv_path, index=False)
     status_update(f"CSV exported: {csv_name} ({len(export_df)} rows)")
 
-    if download_in_notebook(csv_path):
-        return
-    if cfg.output_is_final:
+    if not cfg.output_is_final:
+        return  # create_map moves the file and offers it under its readable name
+    if not download_in_notebook(csv_path):
         end_status_line()
         print(f"CSV saved to: {csv_path}")
 

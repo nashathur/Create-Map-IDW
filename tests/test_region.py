@@ -224,13 +224,13 @@ def test_run_set_cfg_resets_both_region_transition_orders(tmp_path, monkeypatch)
     assert static.region_request()[0] == 'wilayah'
     monkeypatch.setattr(run, 'execute', lambda *args: None)
     monkeypatch.setattr(run, 'expected_outputs', lambda entry: [])
-    run.create_map(entry, {}, ['Papua Barat'], [], str(tmp_path))
+    run.run_entry(entry, {}, ['Papua Barat'], [], str(tmp_path))
     assert cfg.wilayah is None and static.region_request() == ('fields', ('Papua Barat',), ())
     # New fields then the legacy caller reset clears both fields.
     cfg.wilayah, cfg.provinsi, cfg.kabupaten = None, ['Papua Barat'], ['Raja Ampat']
     cfg.wilayah, cfg.provinsi, cfg.kabupaten = 'Raja Ampat', None, None
     assert static.region_request()[0] == 'wilayah'
-    run.create_map(entry, {}, [], ['Raja Ampat'], str(tmp_path))
+    run.run_entry(entry, {}, [], ['Raja Ampat'], str(tmp_path))
     assert cfg.wilayah is None and static.region_request() == ('fields', (), ('Raja Ampat',))
 
 

@@ -363,8 +363,8 @@ def _worker(code_dir, spec_path, capture_dir, new_via="execute"):
             run_module.execute = capture_run_execute
             if "wilayah" in spec and "provinsi" not in spec and "kabupaten" not in spec:
                 raise ValueError("--new-via create_map requires spec provinsi and/or kabupaten; it has no legacy wilayah path")
-            _, delivered, _ = Main.create_map(entry, paths, provinsi=spec.get("provinsi", []), kabupaten=spec.get("kabupaten", []),
-                                              out_dir=str(capture_dir / "run"))
+            _, delivered, _ = run_module.run_entry(entry, paths, provinsi=spec.get("provinsi", []), kabupaten=spec.get("kabupaten", []),
+                                                   out_dir=str(capture_dir / "run"))
             result = None
             captures["delivered_problems"] = _check_delivered(delivered, capture_dir, captures)
         else:
