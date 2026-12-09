@@ -7,6 +7,7 @@ Shared plotting helpers + two public entry points: draw_map, draw_scatter_map.
 import io
 import functools
 import gc
+import warnings
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -35,7 +36,7 @@ except ImportError:
 _RASTER_AS_IMAGE = tuple(int(p) for p in matplotlib.__version__.split('.')[:2]) >= (3, 11)
 _IMAGE_MIN_CELLS = 1_000_000  # speed only: both paths draw the same pixels
 
-from .config import cfg, in_notebook_kernel
+from .config import cfg, is_colab, download_in_notebook
 from .static import font_path, get_basemap, get_hgt_data, clip_points_to_region, package_font
 from .utils import load_image_to_memory, count_points, CATEGORY_SCHEMES
 from .status import update as status_update, end_line as end_status_line
@@ -753,8 +754,6 @@ def _export_csv(plot_data):
     export_df = export_df[[c for c in keep_cols if c in joined_gdf.columns]].copy()
     export_df = export_df.reset_index(drop=True)
 
-    from .config import cfg, is_colab
-
     png_name = plot_data.get('file_name', 'export')
     # The six Probabilistik sub-maps share jenis and a one-second timestamp, so
     # their CSVs would overwrite each other; the sub-map key keeps them apart.
@@ -766,35 +765,16 @@ def _export_csv(plot_data):
     export_df.to_csv(csv_path, index=False)
     status_update(f"CSV exported: {csv_name} ({len(export_df)} rows)")
 
-    if in_notebook_kernel():
-        try:
-            from google.colab import files
-            files.download(csv_path)
-            return
-        except ImportError:
-            pass
+    if download_in_notebook(csv_path):
+        return
     if cfg.output_is_final:
         end_status_line()
         print(f"CSV saved to: {csv_path}")
 
 
-
-
-
-
-
-
-
-
-
-
-
 # =============================================================================
 # DEPRECATED NAMES (kept so old imports keep working)
 # =============================================================================
-
-import warnings
-
 
 def create_map(*args, **kwargs):
     """Deprecated: use draw_map."""

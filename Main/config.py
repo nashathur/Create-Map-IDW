@@ -27,6 +27,39 @@ def in_notebook_kernel():
     return shell is not None and getattr(shell, 'kernel', None) is not None
 
 
+def show_in_notebook(image):
+    """Display an image in the notebook cell; does nothing outside a kernel."""
+    if not in_notebook_kernel():
+        return
+    try:
+        from IPython.display import display
+        display(image)
+    except ImportError:
+        pass
+
+
+def download_in_notebook(path):
+    """Offer a file as a Colab browser download; return True if it was offered.
+
+    Outside a notebook kernel, or in a kernel that is not Colab, it does nothing
+    and returns False, so the caller reports the saved path instead.
+    """
+    if not in_notebook_kernel():
+        return False
+    try:
+        from google.colab import files
+        files.download(path)
+        return True
+    except ImportError:
+        return False
+
+
+# Error text when a run names no region (static.region_request, the CLI, the notebook).
+NO_REGION = ('no region given',
+             'add --provinsi "Papua Barat, Papua Barat Daya" or --kabupaten "Raja Ampat" '
+             '(comma-separated; create_map --list-regions shows the names)')
+
+
 class cfg:
     """Global configuration holder - set these before calling execute()"""
     # Map settings

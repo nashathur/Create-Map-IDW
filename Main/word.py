@@ -7,7 +7,7 @@ import os
 import io
 import re
 
-from .config import cfg, CACHE_DIR, in_notebook_kernel
+from .config import cfg, is_colab, download_in_notebook
 from .utils import number_to_bulan, dasarian_romawi
 from .static import asset_file
 from .status import update as status_update
@@ -234,7 +234,6 @@ def arrange_word(map_data):
             )
             from docxtpl import DocxTemplate, InlineImage
         from docx.shared import Cm
-        from .config import is_colab
 
         status_update("Generating Word document...")
 
@@ -282,15 +281,8 @@ def arrange_word(map_data):
         doc.save(output_path)
 
         status_update(f"Word exported: {os.path.basename(output_path)}")
-        if in_notebook_kernel():
-            try:
-                from google.colab import files
-                files.download(output_path)
-                return output_path
-            except ImportError:
-                pass
-        status_update(f"Word document saved to: {output_path}")
-
+        if not download_in_notebook(output_path):
+            status_update(f"Word document saved to: {output_path}")
         return output_path
 
     except Exception as e:

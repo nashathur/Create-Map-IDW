@@ -18,8 +18,8 @@ API_URL = f"https://api.github.com/repos/{REPO}/contents/{FILE_PATH}"
 
 def _region_text(cfg):
     """`provinsi: A, B; kabupaten: C` for new-field runs, leaving out an empty part."""
-    from .static import _split_field
-    parts = ((label, _split_field(value)) for label, value in
+    from .static import split_names
+    parts = ((label, split_names(value)) for label, value in
              (("provinsi", cfg.provinsi), ("kabupaten", cfg.kabupaten)))
     return "; ".join(f"{label}: {', '.join(items)}" for label, items in parts if items)
 

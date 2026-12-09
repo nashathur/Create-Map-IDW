@@ -43,7 +43,7 @@ def test_in_notebook_kernel_is_false_without_ipython(monkeypatch):
 def test_csv_export_does_not_download_without_kernel(tmp_path, monkeypatch, capsys):
     calls = []
     _stub_colab(monkeypatch, calls)
-    monkeypatch.setattr(map_creation, "in_notebook_kernel", lambda: False)
+    monkeypatch.setattr(config, "in_notebook_kernel", lambda: False)
     monkeypatch.setattr(map_creation.cfg, "output_dir", str(tmp_path))
     monkeypatch.setattr(map_creation.cfg, "output_is_final", True)
     joined = gpd.GeoDataFrame(
@@ -60,7 +60,7 @@ def test_csv_export_does_not_download_without_kernel(tmp_path, monkeypatch, caps
 
 
 def test_csv_path_not_printed_from_create_map_temp_folder(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(map_creation, "in_notebook_kernel", lambda: False)
+    monkeypatch.setattr(config, "in_notebook_kernel", lambda: False)
     monkeypatch.setattr(map_creation.cfg, "output_dir", str(tmp_path))
     monkeypatch.setattr(map_creation.cfg, "output_is_final", False)
     joined = gpd.GeoDataFrame(
@@ -75,7 +75,7 @@ def test_csv_path_not_printed_from_create_map_temp_folder(tmp_path, monkeypatch,
 def test_csv_export_downloads_once_in_kernel(tmp_path, monkeypatch):
     calls = []
     _stub_colab(monkeypatch, calls)
-    monkeypatch.setattr(map_creation, "in_notebook_kernel", lambda: True)
+    monkeypatch.setattr(config, "in_notebook_kernel", lambda: True)
     monkeypatch.setattr(map_creation.cfg, "output_dir", str(tmp_path))
     joined = gpd.GeoDataFrame(
         {"LON": [1.0], "LAT": [2.0], "VAL": [10]},
@@ -88,7 +88,7 @@ def test_csv_export_downloads_once_in_kernel(tmp_path, monkeypatch):
 def _run_word_save(tmp_path, monkeypatch, in_kernel):
     calls = []
     _stub_colab(monkeypatch, calls)
-    monkeypatch.setattr(word, "in_notebook_kernel", lambda: in_kernel)
+    monkeypatch.setattr(config, "in_notebook_kernel", lambda: in_kernel)
     monkeypatch.setattr(word.cfg, "output_dir", str(tmp_path))
     monkeypatch.setattr(word, "get_full_narration", lambda data: "")
     monkeypatch.setattr(word, "build_table_data", lambda data: None)
@@ -142,7 +142,7 @@ def test_csv_export_sorts_rows_by_input_index_after_clip_and_sjoin(tmp_path, mon
         clipped = map_creation.clip_points_to_region(points, basemaps)
         joined = gpd.sjoin(clipped, polygon[["PROVINSI", "KABUPATEN", "geometry"]], predicate="within")
         monkeypatch.setattr(map_creation.cfg, "output_dir", str(tmp_path))
-        monkeypatch.setattr(map_creation, "in_notebook_kernel", lambda: False)
+        monkeypatch.setattr(config, "in_notebook_kernel", lambda: False)
         map_creation._export_csv({"joined_gdf": joined, "value": "VAL", "file_name": name + ".png"})
         return pd.read_csv(tmp_path / (name + ".csv"))
 

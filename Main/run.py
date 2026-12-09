@@ -1,5 +1,12 @@
-"""Run one resolved map entry and collect its output files."""
+"""Turn input files into map entries, and run one entry into its output files.
 
+resolve_inputs(files, ...) -> (entries, paths): what maps the files offer.
+create_map(entry, paths, provinsi, kabupaten, out_dir) -> (name, files, seconds):
+    set cfg, call execute(), save the PNGs, move the CSV/Word files under
+    readable names, and check every requested output was made.
+"""
+
+import contextlib
 import os
 import re
 import shutil
@@ -16,8 +23,20 @@ from .utils import dasarian_romawi, number_to_bulan
 MAPS_ALL = dict(MAPS, NOR=('Normal', 'Curah Hujan'))
 PROB_KEYS = ('b50', 'b100', 'b150', 'a50', 'a100', 'a150')
 WITH_VERSION = ('PCH', 'PSH', 'PROB', 'VER', 'BIAS', 'HTH')
+ROLES = ('prakiraan', 'analisis', 'hth')
 _DEFAULT_STASIUN = cfg.nama_stasiun
 
+# A file with no recognised name, described only by --jenis.
+_ROLE_BY_JENIS = {'Prakiraan': 'prakiraan', 'Probabilistik': 'prakiraan',
+                  'Analisis': 'analisis', 'HTH': 'hth'}
+# The parse_filename() record of a file whose name says nothing.
+_BLANK_RECORD = dict(role=None, kind=None, model=None, year=None, month=None, dasarian=None,
+                     year_ver=None, month_ver=None, dasarian_ver=None, version=None)
+
+
+# =============================================================================
+# INPUT FILES -> MAP ENTRIES
+# =============================================================================
 
 def _input_columns(path):
     """Read just the header, using the same formats as the map loaders."""
@@ -32,6 +51,7 @@ def _input_columns(path):
 
 
 def _period_value(value, name, minimum, maximum):
+    """A period option as an int within its range; None when not given."""
     if value is None:
         return None
     try:
@@ -43,64 +63,76 @@ def _period_value(value, name, minimum, maximum):
     return number
 
 
-def _free_input(parsed, columns, role, kind, file_key, *, skala=None, year=None,
-                month=None, dasarian=None, version=None, is_free=True):
-    """Return a parse_filename-shaped record with explicit fields filled in."""
-    item = dict(parsed or {})
-    item.update(file=file_key, role=role, kind=kind)
-    if is_free:
-        item.setdefault('year', None)
-        item.setdefault('month', None)
-        item.setdefault('dasarian', None)
-        item.setdefault('year_ver', None)
-        item.setdefault('month_ver', None)
-        item.setdefault('dasarian_ver', None)
-        item.setdefault('version', None)
+def _kind_for(role, jenis, tipe):
+    """The file kind (as parse_filename names it) for a file described by options."""
+    if jenis == 'Probabilistik':
+        return 'prob'
+    if role == 'prakiraan':
+        return 'psh' if tipe == 'Sifat Hujan' else 'pch'
+    if tipe == 'SPI':
+        return 'spi'
+    return 'hth' if role == 'hth' else 'analisis'
+
+
+def _apply_version(item, version, name):
+    """Set the version fields from --version YYYY-MM-DD, checking it against the name's."""
+    if not version:
+        item.setdefault('version_day', item['version'][2] if item.get('version') else None)
+        return
+    try:
+        version_date = date.fromisoformat(version)
+    except (TypeError, ValueError):
+        raise ValueError("--version must be YYYY-MM-DD") from None
+    version_tuple = (version_date.year, version_date.month, version_date.day)
+    existing = item.get('version')
+    if existing and tuple(existing) != version_tuple:
+        raise ValueError(f"--version {version} contradicts {name} "
+                         f"({existing[0]:04d}-{existing[1]:02d}-{existing[2]:02d})")
+    fields = (version_date.year, version_date.month, dasarian_of_day(version_date.day))
+    for field, value in zip(('year_ver', 'month_ver', 'dasarian_ver'), fields):
+        if item.get(field) is not None and item[field] != value:
+            raise ValueError(f"--version {version} contradicts {name}")
+        item[field] = value
+    item['version'] = version_tuple
+    item['version_day'] = version_date.day
+
+
+def _apply_options(record, columns, role, kind, file_key, *, skala, year, month, dasarian,
+                   version, from_name):
+    """The file's record with the period options filled in and checked against its name.
+
+    Returns (record, the map's skala). An option may fill a field the name left
+    empty, never change one it set. from_name: the name was recognised.
+    """
+    name = os.path.basename(file_key)
+    item = dict(record, file=file_key, role=role, kind=kind)
 
     requested = {
         'year': _period_value(year, 'year', 1, 9999),
         'month': _period_value(month, 'month', 1, 12),
         'dasarian': _period_value(dasarian, 'dasarian', 1, 3),
     }
-    name = os.path.basename(file_key)
     if (requested['dasarian'] is not None and item.get('year') is not None
             and item.get('dasarian') is None):
         # A dated name without a dasarian is a monthly file.
         raise ValueError(f"--dasarian contradicts {name} (monthly)")
     for field, value in requested.items():
-        if value is not None:
-            if item.get(field) is not None and item[field] != value:
-                raise ValueError(f"--{field} {value} contradicts {os.path.basename(file_key)} ({item[field]})")
-            if item.get(field) is None:
-                item[field] = value
+        if value is None:
+            continue
+        if item.get(field) is not None and item[field] != value:
+            raise ValueError(f"--{field} {value} contradicts {name} ({item[field]})")
+        item[field] = value
 
-    version_date = None
-    if version:
-        try:
-            version_date = date.fromisoformat(version)
-        except (TypeError, ValueError):
-            raise ValueError("--version must be YYYY-MM-DD") from None
-        version_tuple = (version_date.year, version_date.month, version_date.day)
-        version_fields = (version_date.year, version_date.month, dasarian_of_day(version_date.day))
-        existing = item.get('version')
-        if existing and tuple(existing) != version_tuple:
-            raise ValueError(f"--version {version} contradicts {os.path.basename(file_key)} ({existing[0]:04d}-{existing[1]:02d}-{existing[2]:02d})")
-        for field, value in zip(('year_ver', 'month_ver', 'dasarian_ver'), version_fields):
-            if item.get(field) is not None and item[field] != value:
-                raise ValueError(f"--version {version} contradicts {os.path.basename(file_key)}")
-            item[field] = value
-        item['version'] = version_tuple
-        item['version_day'] = version_date.day
-    else:
-        item.setdefault('version_day', item['version'][2] if item.get('version') else None)
+    _apply_version(item, version, name)
 
     missing = [f"--{field}" for field in ('year', 'month') if item.get(field) is None]
     if role in ('hth', 'prakiraan') and item.get('year_ver') is None:
         missing.append('--version')
     if missing:
-        raise ValueError(f"{os.path.basename(file_key)} needs {', '.join(missing)}")
+        raise ValueError(f"{name} needs {', '.join(missing)}")
 
-    month_now, das_now, year_now = item.get('month'), item.get('dasarian'), item.get('year')
+    # A recognised name can carry an impossible period (month 13 in the file name).
+    year_now, month_now, das_now = item.get('year'), item.get('month'), item.get('dasarian')
     if year_now is not None and not 1 <= year_now <= 9999:
         raise ValueError(f"{name}: year {year_now} must be between 1 and 9999")
     if month_now is not None and not 1 <= month_now <= 12:
@@ -112,20 +144,40 @@ def _free_input(parsed, columns, role, kind, file_key, *, skala=None, year=None,
             date(*item['version'])
         except (TypeError, ValueError):
             raise ValueError(f"{name}: version {tuple(item['version'])} is not a real date") from None
-    if kind == 'spi' and (das_now is not None or skala == 'Dasarian'):
-        raise ValueError("SPI is monthly only")
 
-    inferred_skala = 'Dasarian' if item.get('dasarian') is not None else 'Bulanan'
+    has_dasarian = item.get('dasarian') is not None
+    if kind == 'spi' and (has_dasarian or skala == 'Dasarian'):
+        raise ValueError("SPI is monthly only")
     if skala and skala not in ('Bulanan', 'Dasarian'):
         raise ValueError("--skala must be Bulanan or Dasarian")
-    if skala == 'Dasarian' and item.get('dasarian') is None:
-        if is_free:
-            raise ValueError(f"{os.path.basename(file_key)} needs --dasarian with --skala Dasarian")
-        raise ValueError(f"--skala Dasarian contradicts {os.path.basename(file_key)}")
-    if skala == 'Bulanan' and item.get('dasarian') is not None:
-        raise ValueError(f"--skala Bulanan contradicts {os.path.basename(file_key)}")
+    if skala == 'Dasarian' and not has_dasarian:
+        if from_name:
+            raise ValueError(f"--skala Dasarian contradicts {name}")
+        raise ValueError(f"{name} needs --dasarian with --skala Dasarian")
+    if skala == 'Bulanan' and has_dasarian:
+        raise ValueError(f"--skala Bulanan contradicts {name}")
+
     item['offers'] = _offers(kind, item.get('dasarian'), columns)
-    return item, inferred_skala
+    return item, ('Dasarian' if has_dasarian else 'Bulanan')
+
+
+def _normal_entry(skala, year, month, dasarian):
+    """The one entry of a Normal map, which has no input file."""
+    y = _period_value(year, 'year', 1, 9999)
+    m = _period_value(month, 'month', 1, 12)
+    missing = [f"--{name}" for name, value in (('year', y), ('month', m)) if value is None]
+    das = _period_value(dasarian, 'dasarian', 1, 3)
+    scale = skala or 'Bulanan'
+    if scale not in ('Bulanan', 'Dasarian'):
+        raise ValueError("--skala must be Bulanan or Dasarian")
+    if scale == 'Dasarian' or das is not None:
+        raise ValueError("Normal is monthly only")
+    if missing:
+        raise ValueError(f"Normal needs {', '.join(missing)}")
+    return dict(code='NOR', role=None, skala=scale, year=y, month=m,
+                dasarian=das, year_ver=None, month_ver=None, dasarian_ver=None,
+                version_day=None, file=None, file_pembanding=None, kolom=None,
+                kolom_pembanding=None, cadangan=False, stem='NOR')
 
 
 def resolve_inputs(files, forecast=None, analysis=None, jenis=None, tipe=None,
@@ -136,14 +188,21 @@ def resolve_inputs(files, forecast=None, analysis=None, jenis=None, tipe=None,
     key to its absolute filesystem path. Each entry has the fields emitted by
     ``detect_maps`` plus ``role``, ``version_day`` and ``skala``.
     """
-    if jenis == 'Normal' and (files or forecast or analysis):
-        raise ValueError("--jenis Normal takes no input files")
+    if jenis == 'Normal':
+        if files or forecast or analysis:
+            raise ValueError("--jenis Normal takes no input files")
+        return [_normal_entry(skala, year, month, dasarian)], {}
+
+    # A --forecast/--analysis role overrides the role a recognised name gives.
     sources = [(path, None) for path in (files or [])]
     if forecast:
         sources.append((forecast, 'prakiraan'))
     if analysis:
         sources.append((analysis, 'analisis'))
-    paths, parsed_files, roles, scales = {}, [], {}, {}
+    if not sources:
+        raise ValueError("no input files; provide files or --jenis Normal")
+
+    paths, records, scales = {}, [], {}
     for path, explicit_role in sources:
         absolute = os.path.abspath(os.fspath(path))
         if not os.path.isfile(absolute):
@@ -152,79 +211,45 @@ def resolve_inputs(files, forecast=None, analysis=None, jenis=None, tipe=None,
         if file_key in paths:
             raise ValueError(f"Input files have duplicate base name: {file_key}")
         paths[file_key] = absolute
+
         columns = _input_columns(absolute)
         parsed = parse_filename(file_key, columns)
-        parsed_role = parsed.get('role') if parsed else None
         if explicit_role:
             role = explicit_role
-            if parsed_role == explicit_role:
-                inferred_kind = parsed['kind']
-            else:
-                inferred_kind = ('prob' if jenis == 'Probabilistik' else
-                                 'psh' if role == 'prakiraan' and tipe == 'Sifat Hujan' else
-                                 'pch' if role == 'prakiraan' else
-                                 'spi' if tipe == 'SPI' else 'analisis')
         elif parsed:
-            role, inferred_kind = parsed['role'], parsed['kind']
+            role = parsed['role']
+        elif jenis in _ROLE_BY_JENIS:
+            role = _ROLE_BY_JENIS[jenis]
         else:
-            role_by_jenis = {'Prakiraan': 'prakiraan', 'Probabilistik': 'prakiraan',
-                             'Analisis': 'analisis', 'HTH': 'hth'}
-            if jenis not in role_by_jenis:
-                raise ValueError(f"{file_key} is not recognized; add --forecast or --analysis, or set --jenis")
-            role = role_by_jenis[jenis]
-            inferred_kind = ('prob' if jenis == 'Probabilistik' else
-                             'psh' if role == 'prakiraan' and tipe == 'Sifat Hujan' else
-                             'pch' if role == 'prakiraan' else
-                             'spi' if tipe == 'SPI' else 'analisis' if role == 'analisis' else 'hth')
-        if parsed is None:
-            parsed = {
-                'file': file_key, 'role': role, 'kind': inferred_kind, 'model': None,
-                'year': None, 'month': None, 'dasarian': None,
-                'year_ver': None, 'month_ver': None, 'dasarian_ver': None,
-                'version': None,
-            }
-        # A supplied role flag intentionally overrides a recognized file's role.
-        parsed, map_scale = _free_input(
-            parsed, columns, role,
-            parsed['kind'] if parsed_role == role else inferred_kind,
-            file_key, skala=skala,
+            raise ValueError(f"{file_key} is not recognized; add --forecast or --analysis, or set --jenis")
+
+        if parsed and parsed['role'] == role:
+            kind = parsed['kind']
+        else:
+            kind = _kind_for(role, jenis, tipe)
+
+        record, scales[file_key] = _apply_options(
+            parsed or _BLANK_RECORD, columns, role, kind, file_key, skala=skala,
             year=year, month=month, dasarian=dasarian, version=version,
-            is_free=not bool(parse_filename(file_key, columns)),
-        )
-        parsed_files.append(parsed)
-        roles[file_key] = role
-        scales[file_key] = map_scale
+            from_name=parsed is not None)
+        records.append(record)
 
-    if not parsed_files and jenis == 'Normal':
-        y = _period_value(year, 'year', 1, 9999)
-        m = _period_value(month, 'month', 1, 12)
-        missing = [f"--{name}" for name, value in (('year', y), ('month', m)) if value is None]
-        das = _period_value(dasarian, 'dasarian', 1, 3)
-        scale = skala or 'Bulanan'
-        if scale not in ('Bulanan', 'Dasarian'):
-            raise ValueError("--skala must be Bulanan or Dasarian")
-        if scale == 'Dasarian' or das is not None:
-            raise ValueError("Normal is monthly only")
-        if missing:
-            raise ValueError(f"Normal needs {', '.join(missing)}")
-        return ([dict(code='NOR', role=None, skala=scale, year=y, month=m,
-                      dasarian=das, year_ver=None, month_ver=None, dasarian_ver=None,
-                      version_day=None, file=None, file_pembanding=None, kolom=None,
-                      kolom_pembanding=None, cadangan=False, stem='NOR')], {})
-    if not parsed_files:
-        raise ValueError("no input files; provide files or --jenis Normal")
-
-    maps = detect_maps(parsed_files)
+    by_file = {record['file']: record for record in records}
+    maps = detect_maps(records)
     for entry in maps:
-        main_source = next(item for item in parsed_files if item['file'] == entry['file'])
-        entry['role'] = None if entry['code'] in ('VER', 'BIAS') else roles[entry['file']]
-        entry['version_day'] = main_source.get('version_day')
+        record = by_file[entry['file']]
+        entry['role'] = None if entry['code'] in ('VER', 'BIAS') else record['role']
+        entry['version_day'] = record.get('version_day')
         entry['skala'] = scales[entry['file']]
     # SPI is monthly only: a dasarian analysis file with an SPI column still
     # makes its ACH/ASH maps, without an SPI one.
     maps = [m for m in maps if not (m['code'] == 'SPI' and m['skala'] == 'Dasarian')]
     return maps, paths
 
+
+# =============================================================================
+# ONE ENTRY: OPTIONS, NAME, CFG
+# =============================================================================
 
 class MissingOutputs(Exception):
     """Raised when a requested output was not created by a map run."""
@@ -239,6 +264,7 @@ class MissingOutputs(Exception):
 
 
 def _options(entry):
+    """The entry's opsi with defaults filled in; unknown keys and impossible combinations raise."""
     options = dict(entry.get('opsi') or {})
     allowed = {'png', 'laut', 'word', 'csv', 'verif_mode', 'stasiun'}
     unknown = sorted(set(options) - allowed)
@@ -266,27 +292,21 @@ def _region_names(value):
 
 
 def _validate(entry, provinsi, kabupaten):
+    """(provinces, districts, options) of a run; raises ValueError before anything runs."""
     if not isinstance(entry, dict):
         raise ValueError("entry must be a dict")
     code = entry.get('code')
     if code not in MAPS_ALL:
         raise ValueError(f"Unknown map code: {code!r}")
-    if code not in ('NOR', 'VER', 'BIAS'):
-        role = entry.get('role')
-        if role not in ('prakiraan', 'analisis', 'hth'):
-            raise ValueError("entry.role must be 'prakiraan', 'analisis', or 'hth'")
-    elif entry.get('role') is not None and entry.get('role') not in ('prakiraan', 'analisis', 'hth'):
+    # Normal has no file, and VER/BIAS read two files of different roles.
+    allowed_roles = (None,) + ROLES if code in ('NOR', 'VER', 'BIAS') else ROLES
+    if entry.get('role') not in allowed_roles:
         raise ValueError("entry.role must be 'prakiraan', 'analisis', or 'hth'")
     provinsi = _region_names(provinsi)
     kabupaten = _region_names(kabupaten)
     if not provinsi and not kabupaten:
         raise ValueError("at least one province or kabupaten is required")
-    options = _options(entry)
-    return provinsi, kabupaten, options
-
-
-def _needs_version(code):
-    return code in WITH_VERSION
+    return provinsi, kabupaten, _options(entry)
 
 
 def _title(entry):
@@ -306,7 +326,7 @@ def _title(entry):
 
 
 def _version_text(entry):
-    if not _needs_version(entry['code']) or not entry.get('year_ver'):
+    if entry['code'] not in WITH_VERSION or not entry.get('year_ver'):
         return ''
     day = entry.get('version_day')
     if day:
@@ -315,19 +335,15 @@ def _version_text(entry):
             f"{dasarian_romawi(entry['dasarian_ver'])} {entry['year_ver']}")
 
 
-def _safe_name(name):
-    return re.sub(r'[\\/:*?"<>|]', '', ' '.join(name.split()))
-
-
 def _make_name(entry, taken):
+    """Readable name of the map, made unique against taken: version first, then a number."""
     name = _title(entry)
-    used = set(taken)
-    if name in used and _version_text(entry):
+    if name in taken and _version_text(entry):
         name += f" ({_version_text(entry)})"
     base, number = name, 2
-    while name in used:
+    while name in taken:
         name, number = f"{base} ({number})", number + 1
-    return _safe_name(name)
+    return re.sub(r'[\\/:*?"<>|]', '', ' '.join(name.split()))
 
 
 def expected_outputs(entry):
@@ -336,31 +352,33 @@ def expected_outputs(entry):
         code = entry.get('code') if isinstance(entry, dict) else None
         raise ValueError(f"Unknown map code: {code!r}")
     options = _options(entry)
-    outputs = []
-    if entry.get('code') == 'PROB' and options['png']:
-        outputs.extend(f'png:{key}' for key in PROB_KEYS)
+    prob = entry['code'] == 'PROB'
+    # A templated Probabilistik run makes one combined PNG; PNG-only makes six.
+    if prob and options['png']:
+        outputs = [f'png:{key}' for key in PROB_KEYS]
     else:
-        outputs.append('png')
-    if options['csv']:
-        if entry.get('code') == 'PROB':
-            outputs.extend(f'csv:{key}' for key in PROB_KEYS)
-        else:
-            outputs.append('csv')
+        outputs = ['png']
+    if options['csv'] and prob:
+        outputs += [f'csv:{key}' for key in PROB_KEYS]
+    elif options['csv']:
+        outputs.append('csv')
     if options['word']:
         outputs.append('word')
     return outputs
 
 
 def _set_cfg(entry, paths, provinsi, kabupaten, output_dir, options):
-    peta, tipe = MAPS_ALL[entry['code']]
+    """Point every cfg field a run reads at this entry; return (peta, tipe) for execute()."""
+    code = entry['code']
+    peta, tipe = MAPS_ALL[code]
     cfg.ask_upload = False
     cfg.output_dir = output_dir
     cfg.output_is_final = False
-    cfg.wilayah = None; cfg.provinsi = list(provinsi); cfg.kabupaten = list(kabupaten)
+    cfg.wilayah, cfg.provinsi, cfg.kabupaten = None, list(provinsi), list(kabupaten)
     cfg.jenis_peta, cfg.tipe_peta, cfg.skala_peta = peta, [tipe], entry['skala']
     cfg.year = int(entry['year'])
     cfg.dasarian = int(entry['dasarian']) if entry['skala'] == 'Dasarian' and entry.get('dasarian') else None
-    if _needs_version(entry['code']):
+    if code in WITH_VERSION:
         cfg.year_ver = int(entry['year_ver'])
         cfg.month_ver = int(entry['month_ver'])
         cfg.dasarian_ver = int(entry['dasarian_ver'])
@@ -378,119 +396,147 @@ def _set_cfg(entry, paths, provinsi, kabupaten, output_dir, options):
 
     cfg.file_prakiraan = cfg.file_analisis = cfg.file_hth = None
     main = paths.get(entry.get('file'))
-    role = entry.get('role')
-    if entry['code'] in ('VER', 'BIAS'):
+    if code in ('VER', 'BIAS'):
         cfg.file_prakiraan = main
         cfg.file_analisis = paths.get(entry.get('file_pembanding'))
-    elif role == 'hth':
+    elif entry.get('role') == 'hth':
         cfg.file_hth = main
-    elif role == 'analisis':
+    elif entry.get('role') == 'analisis':
         cfg.file_analisis = main
     else:
         cfg.file_prakiraan = main
     return peta, tipe
 
 
-def _numbered_path(path):
+# =============================================================================
+# ONE ENTRY: OUTPUT FILES
+# =============================================================================
+
+def _free_path(path, brackets):
+    """path itself if free, else the first free 'name (2).ext' (brackets) or 'name 2.ext'."""
     base, ext = os.path.splitext(path)
-    candidate, number = path, 2
-    while os.path.exists(candidate):
-        candidate, number = f'{base} ({number}){ext}', number + 1
-    return candidate
-
-
-def _save_png(image, path):
-    path = _numbered_path(path)
-    image.save(path, format='PNG')
+    number = 2
+    while os.path.exists(path):
+        if brackets:
+            path = f'{base} ({number}){ext}'
+        else:
+            path = f'{base} {number}{ext}'
+        number += 1
     return path
 
 
-def _move(src, dst):
-    base, ext = os.path.splitext(dst)
-    number = 2
-    while os.path.exists(dst):
-        dst, number = f'{base} {number}{ext}', number + 1
-    shutil.move(src, dst)
-    return dst
-
-
-def _release(data, new_figures=()):
-    import matplotlib.pyplot as plt
+def _save_pngs(data, out_dir, name):
+    """Save the run's in-memory images; return (kind, label, path) of each."""
     if not isinstance(data, dict):
-        for figure in new_figures:
-            plt.close(figure)
-        return
-    parts = [data] + [data.get(f'result_{key}') for key in PROB_KEYS]
+        return []
+
+    images = []
+    if data.get('image') is not None:
+        images.append(('', data['image']))
+    else:  # Probabilistik PNG-only: six sub-maps
+        for key in PROB_KEYS:
+            sub = data.get(f'result_{key}')
+            if isinstance(sub, dict) and sub.get('image') is not None:
+                images.append((key, sub['image']))
+
+    saved = []
+    for key, image in images:
+        suffix = f' ({key})' if key else ''
+        path = _free_path(os.path.join(out_dir, f'Peta {name}{suffix}.png'), brackets=True)
+        image.save(path, format='PNG')
+        saved.append(('png', key, path))
+    return saved
+
+
+def _move_written_files(raw_dir, out_dir, name):
+    """Move the files execute() wrote to raw_dir under readable names.
+
+    Returns (kind, label, path) of each; kind is None for an unexpected file,
+    which is kept under its own name rather than silently discarded.
+    """
+    moved = []
+    for filename in sorted(os.listdir(raw_dir)):
+        low = filename.lower()
+        key = ''
+        if low.endswith('.docx'):
+            kind, target = 'word', f'Laporan {name}.docx'
+        elif low.endswith('.csv'):
+            for prob_key in PROB_KEYS:
+                if f'_{prob_key}' in low:
+                    key = prob_key
+                    break
+            suffix = f' ({key})' if key else ''
+            kind, target = 'csv', f'Data {name}{suffix}.csv'
+        else:
+            kind, target = None, filename
+        path = _free_path(os.path.join(out_dir, target), brackets=False)
+        shutil.move(os.path.join(raw_dir, filename), path)
+        moved.append((kind, key, path))
+    return moved
+
+
+def _release(data, new_figures):
+    """Close the run's figures and images, so a long batch does not pile them up."""
+    import matplotlib.pyplot as plt
+
+    parts = []
+    if isinstance(data, dict):
+        parts = [data] + [data.get(f'result_{key}') for key in PROB_KEYS]
     for part in parts:
         if not isinstance(part, dict):
             continue
         if part.get('fig') is not None:
             plt.close(part['fig'])
-        try:
-            if part.get('image') is not None:
+        if part.get('image') is not None:
+            with contextlib.suppress(Exception):
                 part['image'].close()
-        except Exception:
-            pass
     for figure in new_figures:
         plt.close(figure)
 
 
-def _save_and_move(data, raw_dir, out_dir, name):
-    files, made = [], []
-    if isinstance(data, dict):
-        if data.get('image') is not None:
-            path = _save_png(data['image'], os.path.join(out_dir, f'Peta {name}.png'))
-            files.append(path)
-            made.append(('png', '', path))
+def _missing_outputs(expected, outputs):
+    """(kind, label, reason) of each expected output that is not on disk."""
+    made = set()
+    for kind, label, path in outputs:
+        if kind and os.path.isfile(path):
+            made.add(f'{kind}:{label}' if label else kind)
+
+    missing = []
+    for item in expected:
+        if item in made:
+            continue
+        kind, _, label = item.partition(':')
+        if kind == 'word':
+            reason = "Word not produced; see the message printed by word.arrange_word"
         else:
-            for key in PROB_KEYS:
-                sub = data.get(f'result_{key}')
-                if isinstance(sub, dict) and sub.get('image') is not None:
-                    path = _save_png(sub['image'], os.path.join(out_dir, f'Peta {name} ({key}).png'))
-                    files.append(path)
-                    made.append(('png', key, path))
-    for filename in sorted(os.listdir(raw_dir)):
-        src = os.path.join(raw_dir, filename)
-        low = filename.lower()
-        if low.endswith('.docx'):
-            path = _move(src, os.path.join(out_dir, f'Laporan {name}.docx'))
-            files.append(path)
-            made.append(('word', '', path))
-        elif low.endswith('.csv'):
-            key = next((key for key in PROB_KEYS if f'_{key}' in low), '')
-            suffix = f' ({key})' if key else ''
-            path = _move(src, os.path.join(out_dir, f'Data {name}{suffix}.csv'))
-            files.append(path)
-            made.append(('csv', key, path))
-        else:
-            # Preserve unexpected files instead of silently discarding them.
-            path = _move(src, os.path.join(out_dir, filename))
-            files.append(path)
-    return files, made
+            reason = f"{kind.upper()} not produced"
+        missing.append((kind, label, reason))
+    return missing
 
 
 def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     """Run one resolved map entry; return its readable name, files and seconds."""
     provinsi, kabupaten, options = _validate(entry, provinsi, kabupaten)
     expected = expected_outputs(entry)
-    name = _make_name(entry, taken)
-    os.makedirs(out_dir, exist_ok=True)
-    raw_dir = tempfile.mkdtemp(prefix='.raw-', dir=out_dir)
-    output_was_final = cfg.output_is_final
-    try:
-        peta, tipe = _set_cfg(entry, paths, provinsi, kabupaten, raw_dir, options)
+    name = _make_name(entry, set(taken))
 
-        data = None
-        files = []
-        made = []
-        start = time.time()
-        import matplotlib.pyplot as plt
-        figures_before = set(plt.get_fignums())
+    import matplotlib.pyplot as plt
+
+    os.makedirs(out_dir, exist_ok=True)
+    raw_dir = tempfile.mkdtemp(prefix='.raw-', dir=out_dir)  # execute() writes CSV/Word here
+    output_was_final = cfg.output_is_final
+    figures_before = set(plt.get_fignums())
+    start = time.time()
+    data = None
+    outputs = []
+    try:
         try:
+            peta, tipe = _set_cfg(entry, paths, provinsi, kabupaten, raw_dir, options)
             data = execute(peta, tipe, entry['skala'], int(entry['month']))
         finally:
+            # Keep whatever was made, even when the run failed, then free memory.
             try:
-                files, made = _save_and_move(data, raw_dir, out_dir, name)
+                outputs = _save_pngs(data, out_dir, name) + _move_written_files(raw_dir, out_dir, name)
             finally:
                 _release(data, set(plt.get_fignums()) - figures_before)
                 if os.path.isdir(raw_dir) and not os.listdir(raw_dir):
@@ -500,14 +546,8 @@ def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
         cfg.output_is_final = output_was_final
     seconds = time.time() - start
 
-    labels = {f'{kind}:{label}' if label else kind
-              for kind, label, path in made if os.path.isfile(path)}
-    missing = []
-    for item in expected:
-        kind, _, label = item.partition(':')
-        if item not in labels:
-            reason = "Word not produced; see the message printed by word.arrange_word" if kind == 'word' else f"{kind.upper()} not produced"
-            missing.append((kind, label, reason))
+    files = [path for _, _, path in outputs]
+    missing = _missing_outputs(expected, outputs)
     if missing:
         raise MissingOutputs(name, files, missing, seconds)
     return name, files, seconds

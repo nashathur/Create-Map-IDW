@@ -1,22 +1,32 @@
-"""Command line interface for creating BMKG weather maps."""
+"""Command line interface for creating BMKG weather maps.
+
+main() reads the arguments, resolves the input files into maps (_select), then
+runs each map (_run_maps). Stdout carries only the paths of the files made;
+everything else, the package's status lines included, goes to stderr.
+"""
 
 import argparse
 from contextlib import redirect_stdout
+import datetime
 import os
 import sys
 import tempfile
 import traceback
 
 from . import run
+from .config import NO_REGION as _NO_REGION
 
 
-_CODES = ('PCH', 'PSH', 'PROB', 'ACH', 'ASH', 'SPI', 'VER', 'BIAS', 'HTH', 'NOR')
-_NO_REGION = ('no region given', 'add --provinsi "Papua Barat, Papua Barat Daya" or '
-              '--kabupaten "Raja Ampat" (comma-separated; create_map --list-regions shows the names)')
+_CODES = tuple(run.MAPS_ALL)
+_CHECK_ARGS = 'check the command arguments and map selection'
 
 
 class _BadArgument(ValueError):
-    pass
+    """A BAD_ARG stop: exit code 2, one ERROR line, nothing run."""
+
+    def __init__(self, what, fix=_CHECK_ARGS):
+        super().__init__(what)
+        self.what, self.fix = what, fix
 
 
 class _Parser(argparse.ArgumentParser):
@@ -60,6 +70,10 @@ def _parser():
     return parser
 
 
+# =============================================================================
+# ERROR LINES AND LOGS
+# =============================================================================
+
 def _error_line(code, what, fix, log=None):
     what = ' '.join(str(what).split())  # one line, even for multi-line messages
     line = f"ERROR create_map {code}: {what} | fix: {fix}"
@@ -69,9 +83,9 @@ def _error_line(code, what, fix, log=None):
 
 
 def _write_traceback(exc):
+    """Write exc's traceback to a new log file (the 50 newest are kept); return its path."""
     log_dir = os.path.join(tempfile.gettempdir(), 'create_map', 'logs')
     os.makedirs(log_dir, exist_ok=True)
-    import datetime
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     path = os.path.join(log_dir, f'{stamp}-{os.getpid()}.log')
     with open(path, 'w', encoding='utf-8') as stream:
@@ -84,53 +98,6 @@ def _write_traceback(exc):
         except OSError:
             pass
     return path
-
-
-def _selected_maps(entries, maps_option, all_versions):
-    wanted = None
-    if maps_option is not None:
-        wanted = [part.strip().upper() for part in maps_option.split(',') if part.strip()]
-        unknown = [code for code in wanted if code not in _CODES]
-        if unknown:
-            raise _BadArgument(f"unknown map code {unknown[0]!r}; choose from {', '.join(_CODES)}")
-        wanted = set(wanted)
-    selected = [entry for entry in entries
-                if (all_versions or not entry.get('cadangan'))
-                and (wanted is None or entry['code'] in wanted)]
-    if not selected:
-        raise _BadArgument('map selection leaves no maps')
-    return selected
-
-
-def _period(entry):
-    when = f"{entry.get('year') or ''}-{entry.get('month') or ''}"
-    if entry.get('dasarian'):
-        when += f"-das{entry['dasarian']}"
-    return when.rstrip('-')
-
-
-def _format_map(entry):
-    version = ''
-    if entry.get('year_ver'):
-        day = entry.get('version_day')
-        version = (f"{entry['year_ver']}-{entry['month_ver']:02d}-{day:02d}" if day else
-                   f"{entry['year_ver']}-{entry['month_ver']:02d}-das{entry['dasarian_ver']}")
-    files = [entry.get('file'), entry.get('file_pembanding')]
-    source = ', '.join(os.path.basename(name) for name in files if name)
-    backup = ' (cadangan)' if entry.get('cadangan') else ''
-    return f"{entry['code']} {entry['skala']} {_period(entry)} version={version} files={source}{backup}"
-
-
-def _resolve(args):
-    try:
-        return run.resolve_inputs(args.files, forecast=args.forecast, analysis=args.analysis,
-                                  jenis=args.jenis, tipe=args.tipe, skala=args.skala,
-                                  year=args.year, month=args.month, dasarian=args.dasarian,
-                                  version=args.version)
-    except FileNotFoundError as exc:
-        raise
-    except ValueError as exc:
-        raise _BadArgument(str(exc)) from None
 
 
 class _Tee:
@@ -156,11 +123,136 @@ def _end_line(tee):
         tee.last = '\n'
 
 
+# =============================================================================
+# ARGUMENTS -> MAPS
+# =============================================================================
+
+def _selected_maps(entries, maps_option, all_versions):
+    wanted = None
+    if maps_option is not None:
+        wanted = [part.strip().upper() for part in maps_option.split(',') if part.strip()]
+        unknown = [code for code in wanted if code not in _CODES]
+        if unknown:
+            raise _BadArgument(f"unknown map code {unknown[0]!r}; choose from {', '.join(_CODES)}")
+        wanted = set(wanted)
+    selected = [entry for entry in entries
+                if (all_versions or not entry.get('cadangan'))
+                and (wanted is None or entry['code'] in wanted)]
+    if not selected:
+        raise _BadArgument('map selection leaves no maps')
+    return selected
+
+
+def _select(args):
+    """The maps to make and the input paths; raises _BadArgument or FileNotFoundError."""
+    if args.word and args.png_only:
+        raise _BadArgument('--word cannot be combined with --png-only', 'drop either --word or --png-only')
+    if not args.list and not args.provinsi and not args.kabupaten:
+        raise _BadArgument(*_NO_REGION)
+    try:
+        entries, paths = run.resolve_inputs(
+            args.files, forecast=args.forecast, analysis=args.analysis,
+            jenis=args.jenis, tipe=args.tipe, skala=args.skala,
+            year=args.year, month=args.month, dasarian=args.dasarian, version=args.version)
+    except ValueError as exc:
+        raise _BadArgument(str(exc)) from None
+    selected = _selected_maps(entries, args.maps, args.all_versions)
+    if args.word and all(entry['code'] == 'BIAS' for entry in selected):
+        raise _BadArgument('--word is not supported for BIAS', 'drop --word or pick other maps with --maps')
+    return selected, paths
+
+
+def _period(entry):
+    when = f"{entry.get('year') or ''}-{entry.get('month') or ''}"
+    if entry.get('dasarian'):
+        when += f"-das{entry['dasarian']}"
+    return when.rstrip('-')
+
+
+def _format_map(entry):
+    """One --list line: code, scale, period, version and source files."""
+    version = ''
+    if entry.get('year_ver'):
+        day = entry.get('version_day')
+        version = (f"{entry['year_ver']}-{entry['month_ver']:02d}-{day:02d}" if day else
+                   f"{entry['year_ver']}-{entry['month_ver']:02d}-das{entry['dasarian_ver']}")
+    files = [entry.get('file'), entry.get('file_pembanding')]
+    source = ', '.join(os.path.basename(name) for name in files if name)
+    backup = ' (cadangan)' if entry.get('cadangan') else ''
+    return f"{entry['code']} {entry['skala']} {_period(entry)} version={version} files={source}{backup}"
+
+
+# =============================================================================
+# RUNNING THE MAPS
+# =============================================================================
+
 def _files_in(directory):
     try:
         return {entry.path for entry in os.scandir(directory) if entry.is_file()}
     except OSError:
         return set()
+
+
+def _run_maps(args, selected, paths, provinsi, kabupaten, real_out, tee):
+    """Make each map; print the paths of the files made; return the exit code."""
+    options = {'png': args.png_only, 'laut': not args.no_depth, 'word': args.word,
+               'csv': args.csv, 'verif_mode': args.verif_mode}
+    if args.station is not None:
+        options['stasiun'] = args.station
+    # Bias has no Word report: with other maps selected it is skipped, not an error.
+    if args.word and any(entry['code'] == 'BIAS' for entry in selected):
+        print('WARN create_map WORD_SKIPPED: no Word file for Bias maps | '
+              'fix: none needed; the other maps get theirs', file=sys.stderr)
+
+    out_dir = os.path.abspath(args.out)
+    made = []
+    taken = []
+    failed = False
+    interrupted = False
+
+    def add_new_files(before):
+        """Report the files a crashed or stopped map wrote before it ended."""
+        for path in sorted(_files_in(out_dir) - before):
+            path = os.path.abspath(path)
+            if path not in made:
+                made.append(path)
+
+    for entry in selected:
+        resolved = dict(entry, opsi=dict(options, word=options['word'] and entry['code'] != 'BIAS'))
+        before = _files_in(out_dir)
+        try:
+            name, files, _ = run.create_map(resolved, paths, provinsi, kabupaten, out_dir, taken=tuple(taken))
+            _end_line(tee)
+            made.extend(os.path.abspath(path) for path in files)
+            taken.append(name)
+        except run.MissingOutputs as exc:
+            failed = True
+            _end_line(tee)
+            made.extend(os.path.abspath(path) for path in exc.files)
+            taken.append(exc.name)
+            for kind, label, _reason in exc.missing:
+                output = 'Word' if kind == 'word' else f"{kind} {label}".strip()
+                _error_line('TOOL_FAILED', f"map {exc.name} is missing {output}",
+                            'check the map output and the Word generation message')
+        except KeyboardInterrupt:
+            interrupted = True
+            _end_line(tee)
+            add_new_files(before)
+            _error_line('INTERRUPTED', 'stopped by the user', 'run the command again')
+            break
+        except Exception as exc:
+            failed = True
+            _end_line(tee)
+            add_new_files(before)
+            log = _write_traceback(exc)
+            _error_line('TOOL_FAILED', f"map {entry['code']} failed: {exc}",
+                        'check the logged traceback', log)
+
+    for path in made:
+        print(path, file=real_out)
+    if interrupted:
+        return 130
+    return 1 if failed else 0
 
 
 def main(argv=None):
@@ -181,100 +273,35 @@ def _main(args, real_out, tee):
             print(f"{province}: {', '.join(districts)}", file=real_out)
         return 0
 
-    if args.word and args.png_only:
-        _error_line('BAD_ARG', '--word cannot be combined with --png-only', 'drop either --word or --png-only')
-        return 2
-    if not args.list and not args.provinsi and not args.kabupaten:
-        _error_line('BAD_ARG', *_NO_REGION)
-        return 2
-    if os.environ.get('CREATE_MAP_IDW_NO_LOG') == '1':
-        from .config import cfg
-        cfg.skip_logging = True
-
     try:
-        entries, paths = _resolve(args)
-        selected = _selected_maps(entries, args.maps, args.all_versions)
-        if args.word and all(item['code'] == 'BIAS' for item in selected):
-            _error_line('BAD_ARG', '--word is not supported for BIAS',
-                        'drop --word or pick other maps with --maps')
-            return 2
+        selected, paths = _select(args)
         if args.list:
             for entry in selected:
                 print(_format_map(entry), file=real_out)
             return 0
-        if not args.provinsi and not args.kabupaten:
-            _error_line('BAD_ARG', *_NO_REGION)
-            return 2
         from . import static
-        provinsi = [name.strip() for name in (args.provinsi or '').split(',') if name.strip()]
-        kabupaten = [name.strip() for name in (args.kabupaten or '').split(',') if name.strip()]
+        provinsi = static.split_names(args.provinsi)
+        kabupaten = static.split_names(args.kabupaten)
         try:
-            static.resolve_region(provinsi, kabupaten)
+            static.resolve_region(provinsi, kabupaten)  # stop on a bad name before any map runs
         except static.RegionError as exc:
             _error_line(exc.code, exc.what, exc.fix)
             return 2
+    except _BadArgument as exc:
+        _error_line('BAD_ARG', exc.what, exc.fix)
+        return 2
     except FileNotFoundError as exc:
         _error_line('NOT_FOUND', f"input file not found: {exc.filename or exc}", 'check the input file path')
-        return 2
-    except _BadArgument as exc:
-        _error_line('BAD_ARG', str(exc), 'check the command arguments and map selection')
         return 2
     except Exception as exc:
         log = _write_traceback(exc)
         _error_line('INTERNAL', str(exc), 'check the logged traceback', log)
         return 1
 
-    options = {'png': args.png_only, 'laut': not args.no_depth, 'word': args.word,
-               'csv': args.csv, 'verif_mode': args.verif_mode}
-    if args.station is not None:
-        options['stasiun'] = args.station
-    # Bias has no Word report: with other maps selected it is skipped, not an error.
-    if args.word and any(item['code'] == 'BIAS' for item in selected):
-        print('WARN create_map WORD_SKIPPED: no Word file for Bias maps | '
-              'fix: none needed; the other maps get theirs', file=sys.stderr)
-    out_dir = os.path.abspath(args.out)
-    made_paths, taken = [], []
-    failed = False
-    def new_files(before):
-        return [os.path.abspath(path) for path in sorted(_files_in(out_dir) - before)]
-
-    interrupted = False
-    for entry in selected:
-        resolved = dict(entry, opsi=dict(options, word=options['word'] and entry['code'] != 'BIAS'))
-        before = _files_in(out_dir)
-        try:
-            name, files, _ = run.create_map(resolved, paths, provinsi, kabupaten,
-                                            out_dir, taken=tuple(taken))
-            _end_line(tee)
-            made_paths.extend(os.path.abspath(path) for path in files)
-            taken.append(name)
-        except run.MissingOutputs as exc:
-            failed = True
-            _end_line(tee)
-            made_paths.extend(os.path.abspath(path) for path in exc.files)
-            taken.append(exc.name)
-            for kind, label, _path in exc.missing:
-                output = 'Word' if kind == 'word' else f"{kind} {label}".strip()
-                _error_line('TOOL_FAILED', f"map {exc.name} is missing {output}",
-                            'check the map output and the Word generation message')
-        except KeyboardInterrupt:
-            _end_line(tee)
-            made_paths.extend(path for path in new_files(before) if path not in made_paths)
-            _error_line('INTERRUPTED', 'stopped by the user', 'run the command again')
-            interrupted = True
-            break
-        except Exception as exc:
-            failed = True
-            _end_line(tee)
-            made_paths.extend(path for path in new_files(before) if path not in made_paths)
-            log = _write_traceback(exc)
-            _error_line('TOOL_FAILED', f"map {entry['code']} failed: {exc}",
-                        'check the logged traceback', log)
-    for path in made_paths:
-        print(path, file=real_out)
-    if interrupted:
-        return 130
-    return 1 if failed else 0
+    if os.environ.get('CREATE_MAP_IDW_NO_LOG') == '1':
+        from .config import cfg
+        cfg.skip_logging = True
+    return _run_maps(args, selected, paths, provinsi, kabupaten, real_out, tee)
 
 
 if __name__ == '__main__':

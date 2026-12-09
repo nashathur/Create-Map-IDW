@@ -14,8 +14,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
 
-from .config import cfg, CACHE_DIR, in_notebook_kernel
-from .static import PACKAGED_ASSETS, _get_template_filename, asset_file, font_path, redownload
+from .config import cfg, CACHE_DIR, show_in_notebook
+from .static import PACKAGED_ASSETS, packaged_asset, font_path, redownload
 from .utils import load_image_to_memory, number_to_bulan, dasarian_romawi, dasarian_update_date
 from .status import update as status_update
 
@@ -32,27 +32,17 @@ from .status import update as status_update
 # - gap: ink gap from the agency line to the name's cap top in today's look.
 # - logo_height: ink height of the BMKG logo baked into the template before it
 #   was erased; the drawn logo stays within LOGO_RANGE of it (see layout_logo).
+# The four right-panel templates share one header.
+_STANDARD_HEADER = {
+    'area': (2466, 657, 3413, 777), 'x': 2936,
+    'agency_size': 35, 'agency_baseline': 709,
+    'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
+}
 HEADER_LAYOUT = {
-    'template_ch_bulanan.png': {
-        'area': (2466, 657, 3413, 777), 'x': 2936,
-        'agency_size': 35, 'agency_baseline': 709,
-        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
-    },
-    'template_ch_das.png': {
-        'area': (2466, 657, 3413, 777), 'x': 2936,
-        'agency_size': 35, 'agency_baseline': 709,
-        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
-    },
-    'template_sh.png': {
-        'area': (2466, 657, 3413, 777), 'x': 2936,
-        'agency_size': 35, 'agency_baseline': 709,
-        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
-    },
-    'template_verifikasi.png': {
-        'area': (2466, 657, 3413, 777), 'x': 2936,
-        'agency_size': 35, 'agency_baseline': 709,
-        'name_size': 35, 'name_baseline': 750, 'gap': 17, 'logo_height': 255,
-    },
+    'template_ch_bulanan.png': dict(_STANDARD_HEADER),
+    'template_ch_das.png': dict(_STANDARD_HEADER),
+    'template_sh.png': dict(_STANDARD_HEADER),
+    'template_verifikasi.png': dict(_STANDARD_HEADER),
     'template_probabilistik.png': {
         'area': (74, 2307, 1569, 2423), 'x': 805,
         'agency_size': 39, 'agency_baseline': 2364,
@@ -249,48 +239,51 @@ def _draw_centered(draw, x, y, text, font, fill='black'):
     return draw.textbbox(position, text, font=font)[3] if text else 0
 
 
-def image_template():
-    templates = {
-        'Verifikasi': 'template_verifikasi.png',
-        'Probabilistik': 'template_probabilistik.png',
-        'Bias': 'bias.png',
-        'Normal': 'template_ch_bulanan.png',
-        'HTH': 'template_hth.png',
-        'default': {
-            'Bulanan': {'Curah Hujan': 'template_ch_bulanan.png', 'Sifat Hujan': 'template_sh.png'},
-            'Dasarian': {'Curah Hujan': 'template_ch_das.png', 'Sifat Hujan': 'template_sh.png'}
-        }
-    }
+_TEMPLATE_BY_PETA = {
+    'Verifikasi': 'template_verifikasi.png',
+    'Probabilistik': 'template_probabilistik.png',
+    'Normal': 'template_ch_bulanan.png',
+    'HTH': 'template_hth.png',
+    'Bias': 'bias.png',  # never packaged or released: execute() skips the template for Bias
+}
+_TEMPLATE_BY_SCALE_AND_TIPE = {
+    ('Bulanan', 'Curah Hujan'): 'template_ch_bulanan.png',
+    ('Dasarian', 'Curah Hujan'): 'template_ch_das.png',
+    ('Bulanan', 'Sifat Hujan'): 'template_sh.png',
+    ('Dasarian', 'Sifat Hujan'): 'template_sh.png',
+}
+
+
+def template_filename(peta, tipe, skala):
+    """The template PNG for a map type, or None for a combination that has none."""
+    if peta in _TEMPLATE_BY_PETA:
+        return _TEMPLATE_BY_PETA[peta]
+    if peta in ('Prakiraan', 'Analisis'):
+        return 'template_spi.png' if tipe == 'SPI' else _TEMPLATE_BY_SCALE_AND_TIPE.get((skala, tipe))
+    return None
+
+
+def _load_template(filename):
+    if filename in PACKAGED_ASSETS:
+        with packaged_asset(filename) as filepath:
+            return load_image_to_memory(filepath).convert("RGBA")
+    # Not packaged: read from the cache, downloading it when missing.
+    filepath = os.path.join(CACHE_DIR, filename)
     try:
-        if cfg.peta in templates:
-            template_filename = templates[cfg.peta]
-        elif cfg.peta in ['Analisis', 'Prakiraan'] and cfg.tipe == 'SPI':
-            template_filename = 'template_spi.png'
-        elif cfg.peta in ['Analisis', 'Prakiraan']:
-            template_filename = templates['default'][cfg.skala][cfg.tipe]
-        else:
-            raise ValueError("Invalid peta.")
-        status_update("Retrieving background template")
-        if template_filename in PACKAGED_ASSETS:
-            try:
-                with asset_file(template_filename) as filepath:
-                    background_template = load_image_to_memory(filepath).convert("RGBA")
-            except Exception as exc:
-                raise RuntimeError(
-                    f"Packaged asset {template_filename} is missing or corrupted; "
-                    "reinstall the create-map-idw package"
-                ) from exc
-        else:
-            filepath = os.path.join(CACHE_DIR, template_filename)
-            try:
-                background_template = load_image_to_memory(filepath).convert("RGBA")
-            except Exception:
-                status_update(f"{template_filename} is missing or corrupted, re-downloading")
-                redownload(template_filename)
-                background_template = load_image_to_memory(filepath).convert("RGBA")
-        return draw_station_label(background_template, template_filename)
-    except KeyError:
-        raise ValueError("Invalid combination of peta, skala, and tipe")
+        return load_image_to_memory(filepath).convert("RGBA")
+    except Exception:
+        status_update(f"{filename} is missing or corrupted, re-downloading")
+        redownload(filename)
+        return load_image_to_memory(filepath).convert("RGBA")
+
+
+def image_template():
+    filename = template_filename(cfg.peta, cfg.tipe, cfg.skala)
+    if filename is None:
+        raise ValueError("Invalid combination of peta, skala, and tipe"
+                         if cfg.peta in ('Prakiraan', 'Analisis') else "Invalid peta.")
+    status_update("Retrieving background template")
+    return draw_station_label(_load_template(filename), filename)
 
 def _get_scaled_font(text, font_path_str, max_width, min_size=24, max_size=40):
     """Return the font at the largest size whose text width fits max_width.
@@ -591,7 +584,7 @@ def overlay_image(plot_data):
             'dasarian': dasarian, 'dasarian_ver': dasarian_ver,
             'month_ver': month_ver, 'year_ver': year_ver, 'nama_wilayah': nama_wilayah,
         }, text_x=2940, text_y=172, spacing=60)
-    draw_logo(new_image, _get_template_filename(peta, tipe, skala), title_bottom)
+    draw_logo(new_image, template_filename(peta, tipe, skala), title_bottom)
 
     status_update("Text overlays complete")
 
@@ -601,12 +594,7 @@ def overlay_image(plot_data):
     status_update(f"Map: {jenis}_{year}.{month:02d}{das_title}{ver_title} ({value})")
     file_name = f"peta_{timestamp}_{jenis}_{year}.{month:02d}{das_title}{ver_title}.png"
 
-    if in_notebook_kernel():
-        try:
-            from IPython.display import display
-            display(new_image)
-        except ImportError:
-            pass
+    show_in_notebook(new_image)
 
     background_template.close()
     if result_image is not None:
