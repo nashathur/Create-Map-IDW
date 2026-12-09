@@ -186,9 +186,8 @@ def _worker(code_dir, spec_path, capture_dir, new_via="execute"):
             return fixed
     mc.datetime = template.datetime = logger.datetime = FrozenDateTime
     logger.log_execution = lambda *a, **k: None
-    # Keep all Gemini entry points offline and return a fixed narration string.
+    # Keep Gemini offline: every narration falls back to the deterministic template text.
     narasi._gemini_client = lambda: (_ for _ in ()).throw(RuntimeError("diffcheck Gemini stub"))
-    narasi._llm_kabupaten_text = lambda *a, **k: "Narasi Gemini tetap dari stub diffcheck."
     import socket
     def no_network(*args, **kwargs):
         raise RuntimeError("network disabled by diffcheck; provide the local static cache")

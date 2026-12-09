@@ -34,24 +34,54 @@ TITLES = [
     ('template_sh.png', T._draw_default_text, (dict(BASE, peta='Prakiraan', tipe='Sifat Hujan'), 2940, 172, 60)),
     ('template_verifikasi.png', T._draw_default_text, (dict(BASE, peta='Verifikasi'), 2940, 172, 60)),
     ('template_probabilistik.png', T._draw_default_text, (dict(BASE, peta='Probabilistik'), 822, 1916, 55)),
-    ('template_spi.png', T._draw_spi_text, (dict(BASE, peta='Prakiraan'), 2940, 172, 60)),
-    ('template_hth.png', T._draw_hth_text, (dict(BASE), 2950)),
+    ('template_spi.png', None, (dict(BASE, peta='Prakiraan'), 2940, 172, 60)),
+    ('template_hth.png', None, (dict(BASE), 2950)),
 ]
 TITLE_IDS = [f"{t}-{args[0].get('peta', 'HTH')}" for t, _, args in TITLES]
 
 
+def _render_title(monkeypatch, template, draw_title, args):
+    if draw_title is not None:
+        image = _blank()
+        return image, draw_title(ImageDraw.Draw(image), *args)
+
+    plot_data = args[0]
+    peta = 'HTH' if template == 'template_hth.png' else plot_data['peta']
+    captured = {}
+    monkeypatch.setattr(T, 'image_template', lambda: _blank())
+    monkeypatch.setattr(T, 'show_in_notebook', lambda image: None)
+
+    def capture_title_bottom(image, template_filename, title_bottom, name=None):
+        captured['title_bottom'] = title_bottom
+        return image
+
+    monkeypatch.setattr(T, 'draw_logo', capture_title_bottom)
+    map_data = {
+        'peta': peta, 'tipe': 'SPI' if peta != 'HTH' else 'Curah Hujan',
+        'skala': 'Bulanan', 'year': 2026, 'month': 1,
+        'jenis': 'SPI' if peta != 'HTH' else 'HTH', 'dasarian': 1,
+        'dasarian_ver': 1, 'month_ver': 12, 'year_ver': 2025,
+        'province_data': None, 'kabupaten_data': None,
+        'nama_wilayah': 'Provinsi Papua Barat', 'value': peta,
+        'file_name': 'plot.png', 'image': Image.new('RGBA', (1, 1), (0, 0, 0, 0)),
+    }
+    result = T.overlay_image(map_data)
+    return result['image'], captured['title_bottom']
+
+
 @pytest.mark.parametrize("template, draw_title, args", TITLES, ids=TITLE_IDS)
-def test_title_functions_return_their_ink_bottom(template, draw_title, args):
-    image = _blank()
-    bottom = draw_title(ImageDraw.Draw(image), *args)
+def test_title_functions_return_their_ink_bottom(monkeypatch, template, draw_title, args):
+    image, bottom = _render_title(monkeypatch, template, draw_title, args)
     last_ink = _ink_rows(image).max()
     assert last_ink < bottom <= last_ink + 2
+    image.close()
 
 
 @pytest.mark.parametrize("template, draw_title, args", TITLES, ids=TITLE_IDS)
 @pytest.mark.parametrize("name", NAMES)
-def test_logo_sits_centred_between_title_and_block(template, draw_title, args, name):
-    title_bottom = draw_title(ImageDraw.Draw(_blank()), *args)
+def test_logo_sits_centred_between_title_and_block(monkeypatch, template, draw_title, args, name):
+    image, title_bottom = _render_title(monkeypatch, template, draw_title, args)
+    image.close()
     block_top = layout_header(template, name)[0]["bbox"][1]
     left, top, right, bottom = layout_logo(template, title_bottom, name)
     base = HEADER_LAYOUT[template]["logo_height"]

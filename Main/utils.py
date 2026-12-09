@@ -79,14 +79,6 @@ def standard_column(col):
     return col
 
 
-def _normalize_columns(df):
-    """Normalize common column name variants to standard names."""
-    col_map = {col: standard_column(col) for col in df.columns if standard_column(col) != col}
-    if col_map:
-        df = df.rename(columns=col_map)
-    return df
-
-
 def pick_column(df, kolom, *fallback):
     """Value column to map: *kolom* (cfg.kolom) when set, else the first *fallback* present.
 
@@ -101,17 +93,6 @@ def pick_column(df, kolom, *fallback):
             f"Kolom yang tersedia: {list(df.columns)}."
         )
     return next((c for c in fallback if c in df.columns), None)
-
-
-def _validate_lonlat(df, source_name):
-    """Validate that LON and LAT columns exist in the DataFrame."""
-    missing = [c for c in ('LON', 'LAT') if c not in df.columns]
-    if missing:
-        raise ValueError(
-            f"Kolom {', '.join(missing)} tidak ditemukan pada file {source_name}. "
-            f"Kolom yang tersedia: {list(df.columns)}. "
-            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
-        )
 
 
 def load_prakiraan(copy=False):
@@ -140,8 +121,17 @@ def load_prakiraan(copy=False):
     else:
         raise FileNotFoundError(f"Format file tidak didukung: {filepath}. Gunakan file .csv, .xlsx, atau .xls.")
 
-    df_prakiraan = _normalize_columns(df_prakiraan)
-    _validate_lonlat(df_prakiraan, filepath)
+    col_map = {col: standard_column(col) for col in df_prakiraan.columns
+               if standard_column(col) != col}
+    if col_map:
+        df_prakiraan = df_prakiraan.rename(columns=col_map)
+    missing = [c for c in ('LON', 'LAT') if c not in df_prakiraan.columns]
+    if missing:
+        raise ValueError(
+            f"Kolom {', '.join(missing)} tidak ditemukan pada file {filepath}. "
+            f"Kolom yang tersedia: {list(df_prakiraan.columns)}. "
+            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
+        )
 
     df_prakiraan[['LON', 'LAT']] = df_prakiraan[['LON', 'LAT']].round(2)
     status_update(f"File {filepath} loaded successfully")
@@ -176,8 +166,17 @@ def load_analisis(copy=False):
     else:
         raise FileNotFoundError(f"Format file tidak didukung: {filepath}. Gunakan file .csv, .xlsx, atau .xls.")
 
-    df_analisis = _normalize_columns(df_analisis)
-    _validate_lonlat(df_analisis, filepath)
+    col_map = {col: standard_column(col) for col in df_analisis.columns
+               if standard_column(col) != col}
+    if col_map:
+        df_analisis = df_analisis.rename(columns=col_map)
+    missing = [c for c in ('LON', 'LAT') if c not in df_analisis.columns]
+    if missing:
+        raise ValueError(
+            f"Kolom {', '.join(missing)} tidak ditemukan pada file {filepath}. "
+            f"Kolom yang tersedia: {list(df_analisis.columns)}. "
+            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
+        )
 
     df_analisis[['LON', 'LAT']] = df_analisis[['LON', 'LAT']].round(2)
     status_update(f"File {filepath} loaded successfully")

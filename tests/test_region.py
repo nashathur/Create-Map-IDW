@@ -23,13 +23,26 @@ needs_local_data = pytest.mark.skipif(not LOCAL_DATA.is_dir(),
 OLD_NATIONAL = Path(r"C:\Users\thurs\.create_map_idw\static_data\idkab.feather")
 
 
+def _basemap_title(parts, monkeypatch):
+    selection = static.RegionSelection((), parts, ())
+    boundaries = gpd.GeoDataFrame(
+        {'src_order': [], 'KABUPATEN': [], 'PROVINSI': [], 'PULAU': []},
+        geometry=gpd.GeoSeries([], crs='EPSG:4326'), crs='EPSG:4326')
+    with monkeypatch.context() as patcher:
+        patcher.setattr(static, 'resolve_region', lambda *args: selection)
+        patcher.setattr(static, 'resolve_legacy', lambda *args: selection)
+        patcher.setattr(static, 'load_idkab', lambda keys: boundaries)
+        patcher.setattr(static, '_index', lambda: {'source_index_name': None})
+        return static.load_basemap(('fields', (), ()), include_others=False)['nama_wilayah']
+
+
 @pytest.fixture(autouse=True)
 def reset_region_state(monkeypatch, tmp_path):
     static.clear_basemap_cache()
     static._idkab_cache.clear()
     static._grey_cache = None
     static._hgt_cache = None
-    static._forget_verified()
+    static._verified_paths.clear()
     static._index_cache = None
     static._aliases_cache = None
     static.download_stats.update(files=0, bytes=0)
@@ -45,7 +58,7 @@ def reset_region_state(monkeypatch, tmp_path):
     static._idkab_cache.clear()
     static._grey_cache = None
     static._hgt_cache = None
-    static._forget_verified()
+    static._verified_paths.clear()
 
 
 @pytest.mark.parametrize(('value', 'expected'), [
@@ -73,7 +86,7 @@ def test_bad_region_arguments_are_rejected(provinsi, kabupaten, what):
         static.resolve_region(provinsi, kabupaten)
 
 
-def test_resolve_province_district_and_mixed_union_title():
+def test_resolve_province_district_and_mixed_union_title(monkeypatch):
     province = static.resolve_region('Papua Barat', None)
     district = static.resolve_region(None, 'Raja Ampat')
     multi = static.resolve_region('Papua Barat, Papua Barat Daya', None)
@@ -83,7 +96,7 @@ def test_resolve_province_district_and_mixed_union_title():
     assert mixed.parts == (('PROVINSI', 'Papua Barat'), ('KABUPATEN', 'Raja Ampat'))
     assert mixed.src_orders == tuple(sorted(set(province.src_orders) | set(district.src_orders)))
     assert len(mixed.src_orders) == len(set(mixed.src_orders))
-    assert static._format_title(mixed.parts) == 'Provinsi Papua Barat DAN Kabupaten Raja Ampat'
+    assert _basemap_title(mixed.parts, monkeypatch) == 'Provinsi Papua Barat DAN Kabupaten Raja Ampat'
 
 
 def test_two_row_districts_and_aliases_resolve():
@@ -201,23 +214,23 @@ def test_legacy_warning_once_and_region_reset_orders():
     assert static.region_request() == ('fields', (), ('Raja Ampat',))
 
 
-def test_run_set_cfg_resets_both_region_transition_orders(tmp_path):
+def test_run_set_cfg_resets_both_region_transition_orders(tmp_path, monkeypatch):
     from Main import run
-    options = {'png': True, 'laut': False, 'word': False, 'csv': False,
-               'verif_mode': 'kuantitatif', 'stasiun': 'BMKG'}
     entry = {'code': 'PCH', 'role': 'prakiraan', 'skala': 'Bulanan', 'year': 2026,
              'month': 1, 'dasarian': None, 'year_ver': 2025, 'month_ver': 12,
              'dasarian_ver': 1, 'file': None}
     # Legacy then the actual run.py field reset.
     cfg.wilayah, cfg.provinsi, cfg.kabupaten = 'Raja Ampat', None, None
     assert static.region_request()[0] == 'wilayah'
-    run._set_cfg(entry, {}, ['Papua Barat'], [], str(tmp_path), options)
+    monkeypatch.setattr(run, 'execute', lambda *args: None)
+    monkeypatch.setattr(run, 'expected_outputs', lambda entry: [])
+    run.create_map(entry, {}, ['Papua Barat'], [], str(tmp_path))
     assert cfg.wilayah is None and static.region_request() == ('fields', ('Papua Barat',), ())
     # New fields then the legacy caller reset clears both fields.
     cfg.wilayah, cfg.provinsi, cfg.kabupaten = None, ['Papua Barat'], ['Raja Ampat']
     cfg.wilayah, cfg.provinsi, cfg.kabupaten = 'Raja Ampat', None, None
     assert static.region_request()[0] == 'wilayah'
-    run._set_cfg(entry, {}, [], ['Raja Ampat'], str(tmp_path), options)
+    run.create_map(entry, {}, [], ['Raja Ampat'], str(tmp_path))
     assert cfg.wilayah is None and static.region_request() == ('fields', (), ('Raja Ampat',))
 
 
@@ -349,7 +362,7 @@ print(static.download_stats)
     png_cache = tmp_path / 'png-only'
     png_cache.mkdir()
     monkeypatch.setattr(static, 'CACHE_DIR', str(png_cache))
-    static.clear_basemap_cache(); static._idkab_cache.clear(); static._grey_cache = None; static._forget_verified()
+    static.clear_basemap_cache(); static._idkab_cache.clear(); static._grey_cache = None; static._verified_paths.clear()
     static.download_stats.update(files=0, bytes=0)
     cfg.png_only = True
     static.get_basemap(request)
@@ -371,7 +384,7 @@ def test_report_cold_and_fresh_process_download_measurements(field, value, monke
     cfg.wilayah = None
     cfg.provinsi = value if field == 'provinsi' else None
     cfg.kabupaten = value if field == 'kabupaten' else None
-    static.clear_basemap_cache(); static._idkab_cache.clear(); static._grey_cache = None; static._forget_verified()
+    static.clear_basemap_cache(); static._idkab_cache.clear(); static._grey_cache = None; static._verified_paths.clear()
     static.download_stats.update(files=0, bytes=0)
     static.get_basemap(static.region_request(), include_others=True)
     cold = dict(static.download_stats)
@@ -402,7 +415,7 @@ def test_corrupt_district_is_redownloaded_and_stale_part_ignored(tmp_path):
     info = static._index()['keys'][sel.keys[0]]
     target = tmp_path / info['file']
     target.write_bytes(b'bad')
-    static._idkab_cache.clear(); static._forget_verified(target)
+    static._idkab_cache.clear(); static._verified_paths.discard(os.fspath(target))
     static.download_stats.update(files=0, bytes=0)
     (tmp_path / (info['file'] + '.old.part')).write_bytes(b'incomplete')
     loaded = static.load_idkab((sel.keys[0],))
@@ -567,16 +580,22 @@ def test_logger_region_row_values_append_to_old_header(monkeypatch):
     logger.log_execution(cfg, 'x.png', 1)
     rows = list(csv.DictReader(io.StringIO(sent[0])))
     assert rows[-1]['wilayah'] == 'provinsi: Papua Barat, Papua Barat Daya; kabupaten: Raja Ampat'
+    cfg.provinsi = ' Papua Barat , Papua Barat Daya'; cfg.kabupaten = None
+    logger.log_execution(cfg, 'x.png', 1)
+    assert list(csv.DictReader(io.StringIO(sent[1])))[-1]['wilayah'] == 'provinsi: Papua Barat, Papua Barat Daya'
+    cfg.provinsi = []; cfg.kabupaten = [' Raja Ampat ']
+    logger.log_execution(cfg, 'x.png', 1)
+    assert list(csv.DictReader(io.StringIO(sent[2])))[-1]['wilayah'] == 'kabupaten: Raja Ampat'
     cfg.wilayah = 'Raja Ampat'
     logger.log_execution(cfg, 'x.png', 1)
-    assert list(csv.DictReader(io.StringIO(sent[1])))[-1]['wilayah'] == 'Raja Ampat'
+    assert list(csv.DictReader(io.StringIO(sent[3])))[-1]['wilayah'] == 'Raja Ampat'
 
 
-def test_mixed_title_is_not_narrated_as_province():
-    from Main.narasi import _per_province
-    title = static._format_title((('PROVINSI', 'Papua Barat'), ('KABUPATEN', 'Raja Ampat')))
+def test_mixed_title_is_not_narrated_as_province(monkeypatch):
+    title = _basemap_title((('PROVINSI', 'Papua Barat'), ('KABUPATEN', 'Raja Ampat')), monkeypatch)
     assert title.startswith('Provinsi') and 'Kabupaten' in title
-    assert not _per_province({'nama_wilayah': title})
+    from Main import narasi
+    assert narasi.build_table_data({'peta': 'Analisis', 'nama_wilayah': title}) is None
 
 
 
@@ -586,14 +605,17 @@ def test_mixed_title_is_not_narrated_as_province():
     ('Raja Ampat', 'Kabupaten Raja Ampat'),
     ('Raja Ampat, Manokwari', 'Kabupaten Raja Ampat DAN Manokwari'),
 ])
-def test_legacy_titles_match_todays_code(wilayah, title):
-    assert static._format_title(static.resolve_legacy(wilayah).parts) == title
+def test_legacy_titles_match_todays_code(wilayah, title, monkeypatch):
+    parts = static.resolve_legacy(wilayah).parts
+    assert _basemap_title(parts, monkeypatch) == title
 
 
-def test_mixed_and_one_level_field_titles():
-    assert static._format_title(static.resolve_region('Papua Barat, Papua Barat Daya', None).parts) == \
+def test_mixed_and_one_level_field_titles(monkeypatch):
+    one_level = static.resolve_region('Papua Barat, Papua Barat Daya', None).parts
+    mixed = static.resolve_region('Papua Barat', 'Raja Ampat, Sorong').parts
+    assert _basemap_title(one_level, monkeypatch) == \
         'Provinsi Papua Barat DAN Papua Barat Daya'
-    assert static._format_title(static.resolve_region('Papua Barat', 'Raja Ampat, Sorong').parts) == \
+    assert _basemap_title(mixed, monkeypatch) == \
         'Provinsi Papua Barat, Kabupaten Raja Ampat, DAN Kabupaten Sorong'
 
 
@@ -602,12 +624,3 @@ def test_legacy_wilayah_bad_type_keeps_todays_value_error(value):
     cfg.wilayah = value
     with pytest.raises(ValueError, match='wilayah must be a string'):
         static.region_request()
-
-
-def test_logger_region_text_leaves_out_empty_part():
-    from Main import logger
-    class C:
-        provinsi, kabupaten = ' Papua Barat , Papua Barat Daya', None
-    assert logger._region_text(C) == 'provinsi: Papua Barat, Papua Barat Daya'
-    C.provinsi, C.kabupaten = [], ['Raja Ampat']
-    assert logger._region_text(C) == 'kabupaten: Raja Ampat'

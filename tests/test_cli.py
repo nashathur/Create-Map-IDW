@@ -291,10 +291,13 @@ def test_traceback_logs_keep_only_last_50(tmp_path, monkeypatch):
     log_dir.mkdir(parents=True)
     for index in range(50):
         (log_dir / f"old-{index}.log").write_text("old\n", encoding="utf-8")
-    log = cli._write_traceback(RuntimeError("latest"))
+    source = _input(tmp_path / "pch_ensMean.2026.01_ver_2025.12.01.csv")
+    _region(monkeypatch)
+    monkeypatch.setattr(run, "create_map", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("latest")))
+    assert cli.main([source, "--provinsi", "Papua Barat", "--out", str(tmp_path)]) == 1
     logs = list(log_dir.glob("*.log"))
     assert len(logs) == 50
-    assert Path(log).is_file()
+    assert any("latest" in path.read_text(encoding="utf-8") for path in logs)
 
 
 def test_cli_arguments_match_direct_create_map_call(tmp_path, monkeypatch, capsys):

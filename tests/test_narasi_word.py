@@ -8,7 +8,7 @@ import pytest
 from Main.config import cfg
 from Main import narasi
 from Main.utils import count_points
-from Main.word import _merge_runs, report_filename
+from Main.word import report_filename
 
 
 @pytest.fixture
@@ -25,6 +25,33 @@ def _counts(**kw):
     d = dict(kw)
     d['total'] = sum(kw.values())
     return d
+
+
+def _arrange_word_table(monkeypatch, tmp_path, table_data):
+    from docx import Document
+    from PIL import Image
+    import Main.word as word
+
+    template = tmp_path / 'template_doc.docx'
+    doc = Document()
+    doc.add_paragraph('{{ title1 }}')
+    doc.add_paragraph('{{ image1 }}')
+    doc.add_paragraph('{{ text1 }}')
+    doc.add_paragraph('{{p text2 }}')
+    doc.save(template)
+
+    @contextlib.contextmanager
+    def fake_asset(name):
+        yield tmp_path / name
+    monkeypatch.setattr(word, 'asset_file', fake_asset)
+    monkeypatch.setattr(word, 'get_full_narration', lambda md: '')
+    monkeypatch.setattr(word, 'build_table_data', lambda md: table_data)
+    monkeypatch.setattr(word.cfg, 'output_dir', str(tmp_path))
+
+    return word.arrange_word({
+        'peta': 'Analisis', 'tipe': 'Curah Hujan', 'skala': 'Bulanan',
+        'year': 2026, 'month': 9, 'image': Image.new('RGB', (20, 20)),
+    })
 
 
 # ---- count_points ----------------------------------------------------------
@@ -138,10 +165,23 @@ def test_llm_output_checked(monkeypatch, llm_text, expect_llm):
         assert "Rendah (0-50 mm/das) diprakirakan terjadi di Kab. Sorong" in text
 
 
-def test_percent_inside_category_range_is_allowed():
-    items = [('Atas Normal', '>115%', ['Manokwari'])]
-    assert narasi._valid_kabupaten_text("Sifat hujan Atas Normal (>115%) tercatat di Kab. Manokwari.", items)
-    assert not narasi._valid_kabupaten_text("Atas Normal 40% di Kab. Manokwari.", items)
+def test_percent_inside_category_range_is_allowed(monkeypatch):
+    monkeypatch.setattr(narasi, 'category_scheme',
+                        lambda *args: ('custom', [('Atas Normal', '>115%', True)]))
+    monkeypatch.setattr(narasi, '_gemini_client',
+                        lambda: (None, None, _FakeClient(
+                            "Sifat hujan Atas Normal (>115%) tercatat di Kab. Manokwari.")))
+    md = {
+        'peta': 'Prakiraan', 'tipe': 'Sifat Hujan', 'skala': 'Bulanan',
+        'year': 2026, 'month': 9, 'nama_wilayah': 'Provinsi PAPUA BARAT',
+        'province_data': {'PAPUA BARAT': _counts(**{'Atas Normal': 1})},
+        'kabupaten_data': {'MANOKWARI': _counts(**{'Atas Normal': 1})},
+    }
+    assert "Atas Normal (>115%) tercatat di Kab. Manokwari." in narasi.get_analysis(md)
+
+    monkeypatch.setattr(narasi, '_gemini_client',
+                        lambda: (None, None, _FakeClient("Atas Normal 40% di Kab. Manokwari.")))
+    assert "Atas Normal (>115%) diprakirakan terjadi di Kab. Manokwari" in narasi.get_analysis(md)
 
 
 def test_verifikasi_metrics_and_kabupaten_level():
@@ -161,11 +201,6 @@ def test_verifikasi_metrics_and_kabupaten_level():
 
 # ---- word helpers ----------------------------------------------------------
 
-def test_merge_runs_respects_parent_column():
-    rows = [['A', 'x', '1'], ['A', 'x', '2'], ['A', 'y', '3'], ['B', 'y', '4'], ['B', 'y', '5']]
-    assert sorted(_merge_runs(rows, 2)) == [(0, 0, 2), (0, 3, 4), (1, 0, 1), (1, 3, 4)]
-
-
 def test_report_filename_unique_and_safe():
     a = report_filename('Prakiraan Curah Hujan', 'Bulan Oktober Dasarian III 2026')
     b = report_filename('Prakiraan Curah Hujan', 'Bulan Oktober 2026')
@@ -173,32 +208,27 @@ def test_report_filename_unique_and_safe():
     assert report_filename('A/B', 'C:D') == 'Laporan AB CD.docx'
 
 
-def test_hth_table_cells_merge_in_docx(tmp_path):
+def test_hth_table_cells_merge_in_docx(tmp_path, monkeypatch):
     from docx import Document
-    from docxtpl import DocxTemplate
-    from Main.word import _build_table_subdoc
-
-    tpl = tmp_path / 't.docx'
-    d = Document()
-    d.add_paragraph('{{p text2 }}')
-    d.save(tpl)
-
-    doc = DocxTemplate(str(tpl))
     data = {'columns': ['Provinsi', 'Kabupaten', 'Indeks HTH'],
-            'rows': [['P', 'K1', 'a'], ['P', 'K1', 'b'], ['P', 'K2', 'c']],
+            # K2 continues from P into Q: the province change must split its merge.
+            'rows': [['P', 'K1', 'a'], ['P', 'K1', 'b'], ['P', 'K2', 'c'],
+                     ['Q', 'K2', 'd'], ['Q', 'K2', 'e']],
             'merge_cols': 2}
-    doc.render({'text2': _build_table_subdoc(doc, data)})
-    out = tmp_path / 'o.docx'
-    doc.save(out)
+    out = _arrange_word_table(monkeypatch, tmp_path, data)
 
     table = Document(out).tables[0]
     col0 = [c.text for c in table.columns[0].cells]
     col1 = [c.text for c in table.columns[1].cells]
-    assert col0 == ['Provinsi', 'P', 'P', 'P']       # one merged cell, read back per row
+    assert col0 == ['Provinsi', 'P', 'P', 'P', 'Q', 'Q']
     assert table.cell(1, 0)._tc is table.cell(3, 0)._tc
-    assert col1 == ['Kabupaten', 'K1', 'K1', 'K2']
+    assert table.cell(3, 0)._tc is not table.cell(4, 0)._tc
+    assert table.cell(4, 0)._tc is table.cell(5, 0)._tc
+    assert col1 == ['Kabupaten', 'K1', 'K1', 'K2', 'K2', 'K2']
     assert table.cell(1, 1)._tc is table.cell(2, 1)._tc
     assert table.cell(2, 1)._tc is not table.cell(3, 1)._tc
+    assert table.cell(3, 1)._tc is not table.cell(4, 1)._tc
+    assert table.cell(4, 1)._tc is table.cell(5, 1)._tc
 
 
 def test_arrange_word_keeps_angle_brackets(tmp_path, monkeypatch):
@@ -232,17 +262,10 @@ def test_arrange_word_keeps_angle_brackets(tmp_path, monkeypatch):
     assert doc.inline_shapes  # image survived autoescape
 
 
-def test_long_merged_table_builds(tmp_path):
+def test_long_merged_table_builds(tmp_path, monkeypatch):
     # cell.merge() used to hit RecursionError around 1000 merged rows.
-    from docxtpl import DocxTemplate
     from docx import Document
-    from Main.word import _build_table_subdoc
-
-    tpl = tmp_path / 't.docx'
-    d = Document()
-    d.add_paragraph('x')
-    d.save(tpl)
-    doc = DocxTemplate(str(tpl))
     rows = [['P', 'K', str(i)] for i in range(1500)]
-    sd = _build_table_subdoc(doc, {'columns': ['a', 'b', 'c'], 'rows': rows, 'merge_cols': 2})
-    assert len(sd.tables[0].rows) == 1501
+    out = _arrange_word_table(monkeypatch, tmp_path,
+                              {'columns': ['a', 'b', 'c'], 'rows': rows, 'merge_cols': 2})
+    assert len(Document(out).tables[0].rows) == 1501

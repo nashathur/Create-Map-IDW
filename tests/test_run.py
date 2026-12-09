@@ -209,6 +209,14 @@ def test_resolve_inputs_pairs_free_forecast_and_analysis(tmp_path):
                      "analysis.csv": str(Path(analysis).resolve())}
 
 
+def test_resolve_inputs_one_file_period_does_not_leak_into_the_next(tmp_path):
+    # Two dasarian files of one month, no period options: each keeps its own dasarian.
+    first = _csv(tmp_path / "blendgsmap_pos.202601dec01.csv", "LON,LAT,CH")
+    second = _csv(tmp_path / "blendgsmap_pos.202601dec02.csv", "LON,LAT,CH")
+    entries, _ = run.resolve_inputs([first, second])
+    assert sorted((item['code'], item['dasarian']) for item in entries) == [("ACH", 1), ("ACH", 2)]
+
+
 def test_resolve_inputs_free_kind_scale_and_period_flags(tmp_path):
     forecast = _csv(tmp_path / "rain.csv", "LON,LAT,SH")
     entries, _ = run.resolve_inputs([forecast], jenis="Prakiraan", tipe="Sifat Hujan",

@@ -361,23 +361,13 @@ def get_hth():
 # VERIFIKASI
 # =============================================================================
 
-def _verif_mode():
-    """cfg.verif_mode in any case/spacing -> 'kuantitatif' or 'kualitatif'; anything else raises."""
+def get_verif():
+    # Normalize case and spacing before validating the selected verification mode.
     mode = str(cfg.verif_mode).strip().lower()
     if mode not in ('kuantitatif', 'kualitatif'):
         raise ValueError(
             f"Nilai verif_mode tidak valid: {cfg.verif_mode!r}. Pilih 'kuantitatif' atau 'kualitatif'."
         )
-    return mode
-
-
-def _score_text(score):
-    """Map text for a skill score; '-' when it is undefined (None)."""
-    return '-' if score is None else f"{score * 100:.0f}%"
-
-
-def get_verif():
-    mode = _verif_mode()
     status_update("Processing Verifikasi")
     df_prakiraan, df_analisis, merged_df = arrange_table()
     info = _info()
@@ -432,8 +422,8 @@ def get_verif():
 
         status_update("Adding metrics to plot")
         ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
-        ax.text(x_pos, middle_space, f"HSS: {_score_text(hss)}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-        ax.text(x_pos, bottom_space, f"PSS: {_score_text(pss)}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, middle_space, f"HSS: {'-' if hss is None else f'{hss * 100:.0f}%'}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, bottom_space, f"PSS: {'-' if pss is None else f'{pss * 100:.0f}%'}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
 
         rect_x = x_pos - (space * 0.5)
         rect_y = bottom_space - (space * 0.75)

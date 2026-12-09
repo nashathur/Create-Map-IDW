@@ -118,11 +118,12 @@ class cfg:
     # Gemini API key (decoded at import time from obfuscated blob)
     gemini_api_key = None
 
-def _decode(blob, key):
+cfg.gemini_api_key = os.environ.get('GEMINI_API_KEY')
+if not cfg.gemini_api_key:
     import base64
-    return bytes(b ^ key for b in base64.b64decode(blob)).decode()
-
-cfg.gemini_api_key = os.environ.get('GEMINI_API_KEY') or _decode("GxMgOwkjG2s+DRQcMwg8FmMsbws4GxkdYggoNjAqLGoWFj1uY2of", 0x5A)
+    cfg.gemini_api_key = bytes(
+        b ^ 0x5A for b in base64.b64decode("GxMgOwkjG2s+DRQcMwg8FmMsbws4GxkdYggoNjAqLGoWFj1uY2of")
+    ).decode()
 
 GITHUB_BASE = "https://github.com/nashathur/Create-Map-IDW/releases/download/v1.0"
 DATA_RELEASE_URL = "https://github.com/nashathur/Create-Map-IDW/releases/download/data-v2"
@@ -132,53 +133,39 @@ def data_base():
     """Return the data-v2 source, allowing a per-run local override."""
     return os.environ.get("CREATE_MAP_IDW_DATA_BASE") or DATA_RELEASE_URL
 
-def _is_writable_dir(path):
-    """Check whether *path* can be used as a cache directory.
-
-    If the directory exists, test writability directly.
-    If it doesn't exist, walk up to the nearest existing ancestor
-    and check that it is writable (so os.makedirs will succeed later).
-    """
-    try:
-        if os.path.isdir(path):
-            return os.access(path, os.W_OK)
-        parent = path
-        while parent and not os.path.exists(parent):
-            prev = parent
-            parent = os.path.dirname(parent)
-            if parent == prev:
-                return False
-        return os.access(parent, os.W_OK) if parent else False
-    except OSError:
-        return False
-
-def _resolve_cache_dir():
-    """Determine the static file cache directory.
-
-    Resolution order:
-    1. Google Colab  -> /content/static_data
-    2. Env var       -> CREATE_MAP_IDW_CACHE_DIR
-    3. User home dir -> ~/.create_map_idw/static_data (if writable)
-    4. Temp dir      -> <tempdir>/create_map_idw/static_data (fallback)
-    """
-    if is_colab():
-        return "/content/static_data"
+if is_colab():
+    CACHE_DIR = "/content/static_data"
+else:
     env_override = os.environ.get("CREATE_MAP_IDW_CACHE_DIR")
     if env_override:
-        return env_override
-    primary = os.path.join(os.path.expanduser("~"), ".create_map_idw", "static_data")
-    if _is_writable_dir(primary):
-        return primary
-    fallback = os.path.join(tempfile.gettempdir(), "create_map_idw", "static_data")
-    warnings.warn(
-        f"Default cache dir '{primary}' is not writable. "
-        f"Falling back to '{fallback}'. "
-        f"Set CREATE_MAP_IDW_CACHE_DIR to override.",
-        stacklevel=2,
-    )
-    return fallback
-
-CACHE_DIR = _resolve_cache_dir()
+        CACHE_DIR = env_override
+    else:
+        primary = os.path.join(os.path.expanduser("~"), ".create_map_idw", "static_data")
+        try:
+            if os.path.isdir(primary):
+                writable = os.access(primary, os.W_OK)
+            else:
+                parent = primary
+                while parent and not os.path.exists(parent):
+                    prev = parent
+                    parent = os.path.dirname(parent)
+                    if parent == prev:
+                        parent = None
+                        break
+                writable = os.access(parent, os.W_OK) if parent else False
+        except OSError:
+            writable = False
+        if writable:
+            CACHE_DIR = primary
+        else:
+            fallback = os.path.join(tempfile.gettempdir(), "create_map_idw", "static_data")
+            warnings.warn(
+                f"Default cache dir '{primary}' is not writable. "
+                f"Falling back to '{fallback}'. "
+                f"Set CREATE_MAP_IDW_CACHE_DIR to override.",
+                stacklevel=1,
+            )
+            CACHE_DIR = fallback
 
 STATIC_FILES = {
     'DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx': f"{GITHUB_BASE}/DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx",

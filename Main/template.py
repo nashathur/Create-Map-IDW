@@ -81,19 +81,6 @@ def _header_line(text, size, x, baseline):
             'bbox': (x + left, baseline + top, x + right, baseline + bottom)}
 
 
-def _header_width(text, size):
-    left, _, right, _ = _header_font(size).getbbox(text, anchor='ms')
-    return right - left
-
-
-def _cap_height(size):
-    return -_header_font(size).getbbox('H', anchor='ms')[1]
-
-
-def _descent(size):
-    return max(0, _header_font(size).getbbox(_DESCENDERS, anchor='ms')[3])
-
-
 @lru_cache(maxsize=None)
 def header_slots(template_filename):
     """The two predefined layouts of a template's header block.
@@ -108,12 +95,13 @@ def header_slots(template_filename):
     _, y0, _, y1 = layout['area']
     agency_size, size = layout['agency_size'], layout['name_size']
     two = (layout['agency_baseline'],
-           min(layout['name_baseline'], y1 - _descent(size)))
+           min(layout['name_baseline'], y1 - max(0, _header_font(size).getbbox(_DESCENDERS, anchor='ms')[3])))
     for s in range(size, NAME_MIN - 1, -1):
-        cap = _cap_height(s)
+        cap = -_header_font(s).getbbox('H', anchor='ms')[1]
         name_gap = round(LINE_GAP_RATIO * s)
-        name2 = y1 - _descent(s)
-        slack = (name2 - 2 * cap - name_gap - layout['gap'] - _cap_height(agency_size)) - y0
+        name2 = y1 - max(0, _header_font(s).getbbox(_DESCENDERS, anchor='ms')[3])
+        agency_cap = -_header_font(agency_size).getbbox('H', anchor='ms')[1]
+        slack = (name2 - 2 * cap - name_gap - layout['gap'] - agency_cap) - y0
         if slack >= 0:
             # Spare height widens the gap between the name lines, up to the agency
             # gap, so the three lines are evenly spaced; the rest stays on top.
@@ -122,14 +110,6 @@ def header_slots(template_filename):
             agency = name1 - cap - layout['gap']
             return {'two': two, 'three': (agency, name1, name2), 'three_size': s}
     raise ValueError(f"{template_filename}: header area too small for three lines")
-
-
-def _fit_size(texts, start, width):
-    """Largest size from start down to NAME_MIN at which every text fits width."""
-    for s in range(start, NAME_MIN - 1, -1):
-        if all(_header_width(t, s) <= width for t in texts):
-            return s
-    return NAME_MIN
 
 
 def layout_header(template_filename, name) -> list[dict]:
@@ -152,13 +132,32 @@ def layout_header(template_filename, name) -> list[dict]:
     if not name:
         return [_header_line(_AGENCY_TEXT, agency_size, x, agency_two)]
 
-    one_size = _fit_size([name], layout['name_size'], width)
+    one_size = NAME_MIN
+    for s in range(layout['name_size'], NAME_MIN - 1, -1):
+        left, _, right, _ = _header_font(s).getbbox(name, anchor='ms')
+        if right - left <= width:
+            one_size = s
+            break
     words = name.split(' ')
     if one_size < layout['name_size'] and len(words) > 1:
         halves = min(
             ([' '.join(words[:i]), ' '.join(words[i:])] for i in range(1, len(words))),
-            key=lambda h: max(_header_width(t, layout['name_size']) for t in h))
-        two_size = _fit_size(halves, slots['three_size'], width)
+            key=lambda h: max(
+                (lambda bbox: bbox[2] - bbox[0])(
+                    _header_font(layout['name_size']).getbbox(t, anchor='ms'))
+                for t in h
+            ))
+        two_size = NAME_MIN
+        for s in range(slots['three_size'], NAME_MIN - 1, -1):
+            fits = True
+            for text in halves:
+                left, _, right, _ = _header_font(s).getbbox(text, anchor='ms')
+                if right - left > width:
+                    fits = False
+                    break
+            if fits:
+                two_size = s
+                break
         if two_size > one_size:
             agency, name1, name2 = slots['three']
             return [_header_line(_AGENCY_TEXT, agency_size, x, agency),
@@ -263,27 +262,25 @@ def template_filename(peta, tipe, skala):
     return None
 
 
-def _load_template(filename):
-    if filename in PACKAGED_ASSETS:
-        with packaged_asset(filename) as filepath:
-            return load_image_to_memory(filepath).convert("RGBA")
-    # Not packaged: read from the cache, downloading it when missing.
-    filepath = os.path.join(CACHE_DIR, filename)
-    try:
-        return load_image_to_memory(filepath).convert("RGBA")
-    except Exception:
-        status_update(f"{filename} is missing or corrupted, re-downloading")
-        redownload(filename)
-        return load_image_to_memory(filepath).convert("RGBA")
-
-
 def image_template():
     filename = template_filename(cfg.peta, cfg.tipe, cfg.skala)
     if filename is None:
         raise ValueError("Invalid combination of peta, skala, and tipe"
                          if cfg.peta in ('Prakiraan', 'Analisis') else "Invalid peta.")
     status_update("Retrieving background template")
-    return draw_station_label(_load_template(filename), filename)
+    if filename in PACKAGED_ASSETS:
+        with packaged_asset(filename) as filepath:
+            image = load_image_to_memory(filepath).convert("RGBA")
+    else:
+        # Not packaged: read from the cache, downloading it when missing.
+        filepath = os.path.join(CACHE_DIR, filename)
+        try:
+            image = load_image_to_memory(filepath).convert("RGBA")
+        except Exception:
+            status_update(f"{filename} is missing or corrupted, re-downloading")
+            redownload(filename)
+            image = load_image_to_memory(filepath).convert("RGBA")
+    return draw_station_label(image, filename)
 
 def _get_scaled_font(text, font_path_str, max_width, min_size=24, max_size=40):
     """Return the font at the largest size whose text width fits max_width.
@@ -311,94 +308,6 @@ def _get_scaled_font(text, font_path_str, max_width, min_size=24, max_size=40):
             break
         size, font = size + 1, bigger
     return font
-
-def _draw_hth_text(draw, plot_data, text_x):
-    """Draw HTH-specific title text on the right panel; return the title's ink bottom."""
-    month = plot_data['month']
-    year = plot_data['year']
-    dasarian_ver = plot_data['dasarian_ver']
-    month_ver = plot_data['month_ver']
-    year_ver = plot_data['year_ver']
-    nama_wilayah = plot_data['nama_wilayah']
-
-    title_lines = [
-        "MONITORING HARI TANPA HUJAN",
-        "BERTURUT-TURUT",
-        "MONITORING OF CONSECUTIVE NO RAIN DAYS",
-        nama_wilayah.upper(),
-    ]
-    update_line = f"Update: {dasarian_update_date(dasarian_ver, month_ver, year_ver)}"
-
-    PANEL_WIDTH = 996
-    TEXT_PADDING = 40
-
-    font_line1 = ImageFont.truetype(font_path('bold'), size=46)
-    font_line2 = ImageFont.truetype(font_path('bold'), size=46)
-    font_line3 = ImageFont.truetype(font_path('bold'), size=40)
-    font_line4 = _get_scaled_font(title_lines[3], font_path('bold'), max_width=PANEL_WIDTH - TEXT_PADDING, min_size=24, max_size=36)
-    font_update = ImageFont.truetype(font_path('regular'), size=36)
-
-    fonts_title = [font_line1, font_line2, font_line3, font_line4]
-
-    text_y_start = 100
-    spacing = 50
-
-    def draw_centered(y, text, font, fill='black'):
-        return _draw_centered(draw, text_x, y, text, font, fill)
-
-    bottoms = [draw_centered(text_y_start + i * spacing, line, fonts_title[i])
-               for i, line in enumerate(title_lines)]
-    bottoms.append(draw_centered(
-        text_y_start + len(title_lines) * spacing + 15,
-        update_line, font_update, fill='blue'
-    ))
-    return max(bottoms)
-
-def _draw_spi_text(draw, plot_data, text_x, text_y, spacing):
-    """Draw SPI map title text (6 rows); return the title's ink bottom.
-
-    Row 1: PETA <PRAKIRAAN|ANALISIS>
-    Row 2: STANDARDIZED PRECIPITATION INDEX (SPI)
-    Row 3: INDEKS PRESIPITASI TERSTANDARISASI
-    Row 4: 1-BULANAN
-    Row 5: BULAN <month> <year>
-    Row 6: <wilayah>
-    """
-    peta = plot_data['peta']
-    month = plot_data['month']
-    year = plot_data['year']
-    nama_wilayah = plot_data['nama_wilayah']
-
-    title = f"PETA {peta}".upper()
-    line_spi_en = "STANDARDIZED PRECIPITATION INDEX (SPI)"
-    line_spi_id = "INDEKS PRESIPITASI TERSTANDARISASI"
-    line_skala = "1-BULANAN"
-    line_periode = f"BULAN {number_to_bulan(month)} {year}".upper()
-    subtitle_wilayah = nama_wilayah.upper()
-
-    PANEL_WIDTH = 996
-    TEXT_PADDING = 40
-    max_width = PANEL_WIDTH - TEXT_PADDING
-
-    font_title = ImageFont.truetype(font_path('bold'), size=52)
-    font_spi_en = _get_scaled_font(line_spi_en, font_path('bold'), max_width=max_width, min_size=24, max_size=44)
-    font_spi_id = _get_scaled_font(line_spi_id, font_path('bold'), max_width=max_width, min_size=24, max_size=44)
-    font_skala = ImageFont.truetype(font_path('bold'), size=46)
-    font_periode = ImageFont.truetype(font_path('bold'), size=46)
-    font_wilayah = _get_scaled_font(subtitle_wilayah, font_path('bold'), max_width=max_width, min_size=24, max_size=40)
-
-    def draw_centered(y, text, font, fill='black'):
-        return _draw_centered(draw, text_x, y, text, font, fill)
-
-    return max(
-        draw_centered(text_y, title, font_title),
-        draw_centered(text_y + spacing, line_spi_en, font_spi_en),
-        draw_centered(text_y + spacing * 2, line_spi_id, font_spi_id),
-        draw_centered(text_y + spacing * 3, line_skala, font_skala),
-        draw_centered(text_y + spacing * 4, line_periode, font_periode),
-        draw_centered(text_y + spacing * 5, subtitle_wilayah, font_wilayah),
-    )
-
 
 def _draw_default_text(draw, plot_data, text_x, text_y, spacing):
     """Draw standard map title text (Prakiraan, Analisis, etc.); return the title's ink bottom."""
@@ -563,11 +472,35 @@ def overlay_image(plot_data):
 
     if peta == 'HTH':
         text_x = 2950
-        title_bottom = _draw_hth_text(draw, {
-            'year': year, 'month': month,
-            'dasarian_ver': dasarian_ver, 'month_ver': month_ver, 'year_ver': year_ver,
-            'nama_wilayah': nama_wilayah,
-        }, text_x)
+        title_lines = [
+            "MONITORING HARI TANPA HUJAN",
+            "BERTURUT-TURUT",
+            "MONITORING OF CONSECUTIVE NO RAIN DAYS",
+            nama_wilayah.upper(),
+        ]
+        update_line = f"Update: {dasarian_update_date(dasarian_ver, month_ver, year_ver)}"
+
+        PANEL_WIDTH = 996
+        TEXT_PADDING = 40
+        font_line1 = ImageFont.truetype(font_path('bold'), size=46)
+        font_line2 = ImageFont.truetype(font_path('bold'), size=46)
+        font_line3 = ImageFont.truetype(font_path('bold'), size=40)
+        font_line4 = _get_scaled_font(title_lines[3], font_path('bold'), max_width=PANEL_WIDTH - TEXT_PADDING, min_size=24, max_size=36)
+        font_update = ImageFont.truetype(font_path('regular'), size=36)
+        fonts_title = [font_line1, font_line2, font_line3, font_line4]
+        text_y_start = 100
+        spacing = 50
+
+        def draw_centered(y, text, font, fill='black'):
+            return _draw_centered(draw, text_x, y, text, font, fill)
+
+        bottoms = [draw_centered(text_y_start + i * spacing, line, fonts_title[i])
+                   for i, line in enumerate(title_lines)]
+        bottoms.append(draw_centered(
+            text_y_start + len(title_lines) * spacing + 15,
+            update_line, font_update, fill='blue'
+        ))
+        title_bottom = max(bottoms)
     elif peta == 'Probabilistik':
         title_bottom = _draw_default_text(draw, {
             'peta': peta, 'tipe': tipe, 'skala': skala, 'year': year, 'month': month,
@@ -575,9 +508,35 @@ def overlay_image(plot_data):
             'month_ver': month_ver, 'year_ver': year_ver, 'nama_wilayah': nama_wilayah,
         }, text_x=822, text_y=1916, spacing=55)
     elif jenis == 'SPI':
-        title_bottom = _draw_spi_text(draw, {
-            'peta': peta, 'month': month, 'year': year, 'nama_wilayah': nama_wilayah,
-        }, text_x=2940, text_y=172, spacing=60)
+        text_x, text_y, spacing = 2940, 172, 60
+        title = f"PETA {peta}".upper()
+        line_spi_en = "STANDARDIZED PRECIPITATION INDEX (SPI)"
+        line_spi_id = "INDEKS PRESIPITASI TERSTANDARISASI"
+        line_skala = "1-BULANAN"
+        line_periode = f"BULAN {number_to_bulan(month)} {year}".upper()
+        subtitle_wilayah = nama_wilayah.upper()
+
+        PANEL_WIDTH = 996
+        TEXT_PADDING = 40
+        max_width = PANEL_WIDTH - TEXT_PADDING
+        font_title = ImageFont.truetype(font_path('bold'), size=52)
+        font_spi_en = _get_scaled_font(line_spi_en, font_path('bold'), max_width=max_width, min_size=24, max_size=44)
+        font_spi_id = _get_scaled_font(line_spi_id, font_path('bold'), max_width=max_width, min_size=24, max_size=44)
+        font_skala = ImageFont.truetype(font_path('bold'), size=46)
+        font_periode = ImageFont.truetype(font_path('bold'), size=46)
+        font_wilayah = _get_scaled_font(subtitle_wilayah, font_path('bold'), max_width=max_width, min_size=24, max_size=40)
+
+        def draw_centered(y, text, font, fill='black'):
+            return _draw_centered(draw, text_x, y, text, font, fill)
+
+        title_bottom = max(
+            draw_centered(text_y, title, font_title),
+            draw_centered(text_y + spacing, line_spi_en, font_spi_en),
+            draw_centered(text_y + spacing * 2, line_spi_id, font_spi_id),
+            draw_centered(text_y + spacing * 3, line_skala, font_skala),
+            draw_centered(text_y + spacing * 4, line_periode, font_periode),
+            draw_centered(text_y + spacing * 5, subtitle_wilayah, font_wilayah),
+        )
     else:
         title_bottom = _draw_default_text(draw, {
             'peta': peta, 'tipe': tipe, 'skala': skala, 'year': year, 'month': month,

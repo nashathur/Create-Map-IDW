@@ -42,18 +42,6 @@ VISUAL_MODELS = [
 # RETRY HELPER
 # =============================================================================
 
-def _is_rate_limited(e):
-    """Check if exception is a 429 rate-limit / RESOURCE_EXHAUSTED error."""
-    try:
-        from google.genai.errors import ClientError
-        if isinstance(e, ClientError) and '429' in str(e):
-            return True
-    except ImportError:
-        pass
-    err_str = str(e)
-    return any(s in err_str for s in ('429', 'RESOURCE_EXHAUSTED'))
-
-
 def _call_with_model_fallback(fn, models, max_retries=3, initial_delay=2.0):
     """Try fn(model) across a list of models, falling back on rate limits.
 
@@ -69,7 +57,18 @@ def _call_with_model_fallback(fn, models, max_retries=3, initial_delay=2.0):
             try:
                 return fn(model)
             except Exception as e:
-                if _is_rate_limited(e):
+                try:
+                    from google.genai.errors import ClientError
+                    if isinstance(e, ClientError) and '429' in str(e):
+                        is_rate_limited = True
+                    else:
+                        is_rate_limited = False
+                except ImportError:
+                    is_rate_limited = False
+                if not is_rate_limited:
+                    err_str = str(e)
+                    is_rate_limited = any(s in err_str for s in ('429', 'RESOURCE_EXHAUSTED'))
+                if is_rate_limited:
                     if model_idx < len(models) - 1:
                         status_update(
                             f"Rate limited on {model}, trying next model..."
@@ -199,32 +198,6 @@ def group_kabupaten(kabupaten_data, categories):
 # WORDING
 # =============================================================================
 
-def _map_title(peta, tipe):
-    if peta == 'Verifikasi':
-        return f"Verifikasi Prakiraan {tipe}"
-    if peta == 'Normal':
-        return "Normal Curah Hujan"
-    if peta == 'Bias':
-        return "Bias Curah Hujan"
-    if peta == 'HTH':
-        return "Monitoring Hari Tanpa Hujan Berturut-turut"
-    if peta == 'Probabilistik':
-        return "Prakiraan Probabilistik Curah Hujan"
-    if tipe == 'SPI':
-        return f"{peta} Indeks Presipitasi Terstandarisasi (SPI)"
-    return f"{peta} {tipe}"
-
-
-def _kind(peta, tipe):
-    """Noun put before a category label: 'curah hujan Tinggi', 'kategori Netral'."""
-    if peta in ('Prakiraan', 'Analisis', 'Normal', 'Probabilistik'):
-        if tipe == 'Curah Hujan':
-            return 'curah hujan'
-        if tipe == 'Sifat Hujan':
-            return 'sifat hujan'
-    return 'kategori'
-
-
 _VERBS = {
     'Prakiraan': 'diprakirakan terjadi',
     'Probabilistik': 'diprakirakan terjadi',
@@ -240,6 +213,10 @@ def _phrase(kind, label, rng):
     return f"{kind} {label} ({rng})" if rng else f"{kind} {label}"
 
 
+# =============================================================================
+# NARRATION PIECES
+# =============================================================================
+
 def _join_id(items):
     """Indonesian list: 'A', 'A dan B', 'A, B, dan C'."""
     items = list(items)
@@ -250,168 +227,7 @@ def _join_id(items):
     return ', '.join(items[:-1]) + f", dan {items[-1]}"
 
 
-def _kab_list(names):
-    """'Kab. Sorong, Maybrat, dan Kota Sorong' — one 'Kab.' for the kabupaten."""
-    kab = [n for n in names if not n.lower().startswith(('kota ', 'kab'))]
-    other = [n for n in names if n not in kab]
-    items = ([f"Kab. {kab[0]}"] + kab[1:] if kab else []) + other
-    return _join_id(items)
-
-
-def _capitalize(s):
-    return s[:1].upper() + s[1:]
-
-
-def _build_periode(map_data, with_dates=False):
-    """Human-readable period; with_dates adds '(1 - 10 September 2024)' for dasarian."""
-    peta = map_data['peta']
-    skala = map_data.get('skala', '')
-    month = map_data['month']
-    year = map_data['year']
-    bulan = number_to_bulan(month)
-
-    if peta == 'HTH':
-        return (
-            f"Update Dasarian {dasarian_romawi(map_data['dasarian_ver'])} "
-            f"{number_to_bulan(map_data['month_ver'])} {map_data['year_ver']}"
-        )
-    if skala == 'Dasarian':
-        das = map_data['dasarian']
-        text = f"Dasarian {dasarian_romawi(das)} {bulan} {year}"
-        if with_dates:
-            start = {1: 1, 2: 11, 3: 21}[das]
-            end = {1: 10, 2: 20, 3: calendar.monthrange(year, month)[1]}[das]
-            text += f" ({start} - {end} {bulan} {year})"
-        return text
-    if peta == 'Normal':
-        return f"Bulan {bulan} (Rata-rata 1991-2020)"
-    return f"Bulan {bulan} {year}"
-
-
-# =============================================================================
-# NARRATION PIECES
-# =============================================================================
-
-def _per_province(map_data):
-    title = str(map_data.get('nama_wilayah', ''))
-    return title.startswith('Provinsi') and 'Kabupaten' not in title
-
-
-def _sum_counts(count_dicts):
-    total = {}
-    for counts in count_dicts:
-        for k, v in counts.items():
-            total[k] = total.get(k, 0) + v
-    return total
-
-
-def _dominants(map_data):
-    """[(place, label, pct), ...]: one per province, or one for a kabupaten-level wilayah."""
-    if _per_province(map_data):
-        out = []
-        for prov, counts in map_data['province_data'].items():
-            pcts = _counts_to_percentages(counts)
-            if pcts:
-                out.append((_nice(prov), pcts[0][0], pcts[0][1]))
-        return out
-    pcts = _counts_to_percentages(_sum_counts(map_data['province_data'].values()))
-    return [(_nice(map_data['nama_wilayah']), pcts[0][0], pcts[0][1])] if pcts else []
-
-
-def _lead_sentence(map_data, categories, dominants):
-    """Opening sentence with exact percentages, built without the LLM."""
-    peta, tipe = map_data['peta'], map_data.get('tipe')
-    rng = {c[0]: c[1] for c in categories}
-    kind = _kind(peta, tipe)
-    head = f"{_map_title(peta, tipe)} {_build_periode(map_data, with_dates=True)}"
-
-    if not _per_province(map_data):
-        place, cat, pct = dominants[0]
-        return f"{head} di {place} didominasi {_phrase(kind, cat, rng.get(cat, ''))} sebesar {pct}%."
-
-    if len({d[1] for d in dominants}) == 1:
-        cat = dominants[0][1]
-        names = _join_id(d[0] for d in dominants)
-        if len(dominants) == 1:
-            share = f"{dominants[0][2]}%"
-        else:
-            share = _join_id(f"{d[2]}% di {d[0]}" for d in dominants)
-        umumnya = 'umumnya ' if len(dominants) > 1 else ''
-        return (f"{head} di Provinsi {names} {umumnya}didominasi "
-                f"{_phrase(kind, cat, rng.get(cat, ''))} sebesar {share}.")
-
-    parts = [f"Provinsi {place} didominasi {_phrase(kind, cat, rng.get(cat, ''))} sebesar {pct}%"
-             for place, cat, pct in dominants]
-    return f"{head} di {parts[0]}, sementara " + ', '.join(parts[1:]) + "."
-
-
-def _kabupaten_items(map_data, categories, dominants):
-    """[(label, range, [kab names]), ...] worth naming after the lead sentence.
-
-    Skips categories that are already dominant everywhere (the lead covers
-    them), unless they are extreme.
-    """
-    groups = group_kabupaten(map_data['kabupaten_data'], categories)
-    dominant_cats = {d[1] for d in dominants} if len({d[1] for d in dominants}) == 1 else set()
-    return [
-        (label, rng, groups[label])
-        for label, rng, extreme in categories
-        if groups.get(label) and (extreme or label not in dominant_cats)
-    ]
-
-
-def _kabupaten_template(items, kind, verb):
-    """Deterministic fallback for the kabupaten sentence."""
-    clauses = [f"{_phrase(kind, label, rng)} {verb} di {_kab_list(kabs)}" for label, rng, kabs in items]
-    if not clauses:
-        return ''
-    if len(clauses) == 1:
-        text = clauses[0]
-    else:
-        text = ', '.join(clauses[:-1]) + ', sedangkan ' + clauses[-1]
-    return _capitalize(text) + '.'
-
-
-def _metrics_sentence(map_data):
-    if map_data.get('peta') != 'Verifikasi' or 'accuracy' not in map_data:
-        return ''
-    pc = f"Akurasi keseluruhan (PC) mencapai {map_data['accuracy']:.2%}"
-    hss, pss = map_data['hss'], map_data['pss']
-    # None = undefined (utils.calculate_metrics). HSS undefined implies PSS undefined.
-    if hss is None:
-        return (f"{pc}, sedangkan HSS dan PSS tidak dapat dihitung karena seluruh titik "
-                f"prakiraan dan observasi berada dalam satu kategori yang sama.")
-    if pss is None:
-        return (f"{pc}, HSS sebesar {hss:.2%}, sedangkan PSS tidak dapat dihitung karena "
-                f"seluruh titik observasi berada dalam satu kategori.")
-    return f"{pc}, HSS sebesar {hss:.2%}, dan PSS sebesar {pss:.2%}."
-
-
 _MARKDOWN = re.compile(r'[*_#`]+|^\s*[-•]\s*', re.MULTILINE)
-
-
-def _clean_llm_text(text):
-    """Strip markdown and collapse whitespace."""
-    return ' '.join(_MARKDOWN.sub('', text or '').split())
-
-
-def _valid_kabupaten_text(text, items):
-    """Reject LLM output with percentages, runaway length, or a missing kabupaten or category.
-
-    Category ranges such as '(<85%)' are allowed; any other '%' is not. Which
-    kabupaten falls under which category is not checked.
-    """
-    if not text or len(text) > 1500:
-        return False
-    stripped = text
-    for _, rng, _ in items:
-        if rng:
-            stripped = stripped.replace(rng, '')
-    if '%' in stripped:
-        return False
-    low = text.lower()
-    return (all(kab.lower() in low for _, _, kabs in items for kab in kabs)
-            and all(label.lower() in low and rng in text for label, rng, _ in items))
 
 
 _KAB_EXAMPLE = (
@@ -424,49 +240,6 @@ _KAB_EXAMPLE = (
     "Kab. Manokwari, Kaimana, dan Pegunungan Arfak, sedangkan curah hujan Rendah (0-100 mm) "
     "diprakirakan terjadi di Kab. Sorong Selatan dan Fak Fak."
 )
-
-
-def _llm_kabupaten_text(lead, items, kind, verb):
-    """Ask Gemini for the kabupaten sentences; None on any failure or bad output."""
-    try:
-        _, _, client = _gemini_client()
-    except Exception as e:
-        status_update(f"Gemini unavailable ({e}); using template narration")
-        return None
-
-    data = "\n".join(f"{_phrase(kind, label, rng)}: {_kab_list(kabs)}"
-                     for label, rng, kabs in items)
-    prompt = (
-        "Kamu penulis narasi peta cuaca BMKG. Kalimat pembuka narasi sudah ditulis:\n"
-        f"\"{lead}\"\n\n"
-        "Tulis 1-2 kalimat LANJUTAN yang menyebutkan kabupaten per kategori pada DATA.\n"
-        "ATURAN:\n"
-        "1. Sebutkan SEMUA kategori dan SEMUA kabupaten pada DATA, dengan ejaan yang sama persis.\n"
-        "2. Tulis kategori beserta rentangnya persis seperti pada DATA.\n"
-        f"3. Gunakan kata kerja '{verb}'.\n"
-        "4. DILARANG menulis persentase, mengulang kalimat pembuka, menambah informasi "
-        "di luar DATA, atau memakai formatting (bold, bullet, heading).\n\n"
-        f"=== CONTOH ===\n{_KAB_EXAMPLE}\n=== AKHIR CONTOH ===\n\n"
-        f"DATA:\n{data}\nOutput:"
-    )
-
-    def _generate(model):
-        return client.models.generate_content(model=model, contents=prompt)
-
-    try:
-        response = _call_with_model_fallback(_generate, ANALYSIS_MODELS)
-    except Exception as e:
-        status_update(f"Gemini error ({e}); using template narration")
-        return None
-    if response is None:
-        status_update("All models exhausted for narration; using template narration")
-        return None
-
-    text = _clean_llm_text(getattr(response, 'text', None))
-    if not _valid_kabupaten_text(text, items):
-        status_update("Gemini narration failed checks; using template narration")
-        return None
-    return text
 
 
 # =============================================================================
@@ -493,39 +266,188 @@ def get_analysis(map_data, use_llm=True):
 
     status_update("Generating narration")
     categories = _categories(map_data)
-    dominants = _dominants(map_data)
+    title = str(map_data.get('nama_wilayah', ''))
+    per_province = title.startswith('Provinsi') and 'Kabupaten' not in title
+    if per_province:
+        dominants = []
+        for prov, counts in map_data['province_data'].items():
+            pcts = _counts_to_percentages(counts)
+            if pcts:
+                dominants.append((_nice(prov), pcts[0][0], pcts[0][1]))
+    else:
+        total = {}
+        for counts in map_data['province_data'].values():
+            for k, v in counts.items():
+                total[k] = total.get(k, 0) + v
+        pcts = _counts_to_percentages(total)
+        dominants = [(_nice(map_data['nama_wilayah']), pcts[0][0], pcts[0][1])] if pcts else []
     if not dominants:
         return "Narasi otomatis tidak tersedia: tidak ada titik data di wilayah ini."
 
-    lead = _lead_sentence(map_data, categories, dominants)
-    items = _kabupaten_items(map_data, categories, dominants)
-    kind = _kind(peta, map_data.get('tipe'))
+    tipe = map_data.get('tipe')
+    rng = {c[0]: c[1] for c in categories}
+    if peta in ('Prakiraan', 'Analisis', 'Normal', 'Probabilistik'):
+        if tipe == 'Curah Hujan':
+            kind = 'curah hujan'
+        elif tipe == 'Sifat Hujan':
+            kind = 'sifat hujan'
+        else:
+            kind = 'kategori'
+    else:
+        kind = 'kategori'
+
+    if peta == 'Verifikasi':
+        map_title = f"Verifikasi Prakiraan {tipe}"
+    elif peta == 'Normal':
+        map_title = "Normal Curah Hujan"
+    elif peta == 'Bias':
+        map_title = "Bias Curah Hujan"
+    elif peta == 'HTH':
+        map_title = "Monitoring Hari Tanpa Hujan Berturut-turut"
+    elif peta == 'Probabilistik':
+        map_title = "Prakiraan Probabilistik Curah Hujan"
+    elif tipe == 'SPI':
+        map_title = f"{peta} Indeks Presipitasi Terstandarisasi (SPI)"
+    else:
+        map_title = f"{peta} {tipe}"
+
+    skala = map_data.get('skala', '')
+    month = map_data['month']
+    year = map_data['year']
+    bulan = number_to_bulan(month)
+    if peta == 'HTH':
+        periode = (
+            f"Update Dasarian {dasarian_romawi(map_data['dasarian_ver'])} "
+            f"{number_to_bulan(map_data['month_ver'])} {map_data['year_ver']}"
+        )
+    elif skala == 'Dasarian':
+        das = map_data['dasarian']
+        periode = f"Dasarian {dasarian_romawi(das)} {bulan} {year}"
+        start = {1: 1, 2: 11, 3: 21}[das]
+        end = {1: 10, 2: 20, 3: calendar.monthrange(year, month)[1]}[das]
+        periode += f" ({start} - {end} {bulan} {year})"
+    elif peta == 'Normal':
+        periode = f"Bulan {bulan} (Rata-rata 1991-2020)"
+    else:
+        periode = f"Bulan {bulan} {year}"
+    head = f"{map_title} {periode}"
+
+    if not per_province:
+        place, cat, pct = dominants[0]
+        lead = f"{head} di {place} didominasi {_phrase(kind, cat, rng.get(cat, ''))} sebesar {pct}%."
+    elif len({d[1] for d in dominants}) == 1:
+        cat = dominants[0][1]
+        names = _join_id(d[0] for d in dominants)
+        if len(dominants) == 1:
+            share = f"{dominants[0][2]}%"
+        else:
+            share = _join_id(f"{d[2]}% di {d[0]}" for d in dominants)
+        umumnya = 'umumnya ' if len(dominants) > 1 else ''
+        lead = (f"{head} di Provinsi {names} {umumnya}didominasi "
+                f"{_phrase(kind, cat, rng.get(cat, ''))} sebesar {share}.")
+    else:
+        parts = [f"Provinsi {place} didominasi {_phrase(kind, cat, rng.get(cat, ''))} sebesar {pct}%"
+                 for place, cat, pct in dominants]
+        lead = f"{head} di {parts[0]}, sementara " + ', '.join(parts[1:]) + "."
+
+    groups = group_kabupaten(map_data['kabupaten_data'], categories)
+    dominant_cats = {d[1] for d in dominants} if len({d[1] for d in dominants}) == 1 else set()
+    items = [
+        (label, category_range, groups[label])
+        for label, category_range, extreme in categories
+        if groups.get(label) and (extreme or label not in dominant_cats)
+    ]
     verb = _VERBS.get(peta, 'terdapat')
 
     kab_text = ''
     if items:
         if use_llm:
-            kab_text = _llm_kabupaten_text(lead, items, kind, verb) or ''
-        kab_text = kab_text or _kabupaten_template(items, kind, verb)
+            try:
+                _, _, client = _gemini_client()
+            except Exception as e:
+                status_update(f"Gemini unavailable ({e}); using template narration")
+            else:
+                data_parts = []
+                for label, category_range, kabs in items:
+                    kab = [name for name in kabs if not name.lower().startswith(('kota ', 'kab'))]
+                    other = [name for name in kabs if name not in kab]
+                    kab_list = _join_id(([f"Kab. {kab[0]}"] + kab[1:] if kab else []) + other)
+                    data_parts.append(f"{_phrase(kind, label, category_range)}: {kab_list}")
+                data = "\n".join(data_parts)
+                prompt = (
+                    "Kamu penulis narasi peta cuaca BMKG. Kalimat pembuka narasi sudah ditulis:\n"
+                    f"\"{lead}\"\n\n"
+                    "Tulis 1-2 kalimat LANJUTAN yang menyebutkan kabupaten per kategori pada DATA.\n"
+                    "ATURAN:\n"
+                    "1. Sebutkan SEMUA kategori dan SEMUA kabupaten pada DATA, dengan ejaan yang sama persis.\n"
+                    "2. Tulis kategori beserta rentangnya persis seperti pada DATA.\n"
+                    f"3. Gunakan kata kerja '{verb}'.\n"
+                    "4. DILARANG menulis persentase, mengulang kalimat pembuka, menambah informasi "
+                    "di luar DATA, atau memakai formatting (bold, bullet, heading).\n\n"
+                    f"=== CONTOH ===\n{_KAB_EXAMPLE}\n=== AKHIR CONTOH ===\n\n"
+                    f"DATA:\n{data}\nOutput:"
+                )
+
+                def _generate(model):
+                    return client.models.generate_content(model=model, contents=prompt)
+
+                try:
+                    response = _call_with_model_fallback(_generate, ANALYSIS_MODELS)
+                except Exception as e:
+                    status_update(f"Gemini error ({e}); using template narration")
+                else:
+                    if response is None:
+                        status_update("All models exhausted for narration; using template narration")
+                    else:
+                        text = ' '.join(_MARKDOWN.sub('', getattr(response, 'text', None) or '').split())
+                        if not text or len(text) > 1500:
+                            valid = False
+                        else:
+                            stripped = text
+                            for _, category_range, _ in items:
+                                if category_range:
+                                    stripped = stripped.replace(category_range, '')
+                            if '%' in stripped:
+                                valid = False
+                            else:
+                                low = text.lower()
+                                valid = (all(kab.lower() in low for _, _, kabs in items for kab in kabs)
+                                         and all(label.lower() in low and category_range in text
+                                                 for label, category_range, _ in items))
+                        if not valid:
+                            status_update("Gemini narration failed checks; using template narration")
+                        else:
+                            kab_text = text
+
+        clauses = []
+        for label, category_range, kabs in items:
+            kab = [name for name in kabs if not name.lower().startswith(('kota ', 'kab'))]
+            other = [name for name in kabs if name not in kab]
+            kab_list = _join_id(([f"Kab. {kab[0]}"] + kab[1:] if kab else []) + other)
+            clauses.append(f"{_phrase(kind, label, category_range)} {verb} di {kab_list}")
+        if not clauses:
+            template_text = ''
+        elif len(clauses) == 1:
+            template_text = clauses[0]
+        else:
+            template_text = ', '.join(clauses[:-1]) + ', sedangkan ' + clauses[-1]
+        kab_text = kab_text or (template_text[:1].upper() + template_text[1:] + '.' if template_text else '')
 
     status_update("Narration complete")
-    return ' '.join(p for p in (lead, kab_text, _metrics_sentence(map_data)) if p)
-
-
-def _format_grounding(map_data):
-    """Province percentages and kabupaten grouping as plain text for prompts."""
-    lines = ["=== PROVINSI ==="]
-    for name, counts in map_data['province_data'].items():
-        pcts = _counts_to_percentages(counts)
-        if pcts:
-            pct_str = ", ".join(f"{cat}: {val}%" for cat, val in pcts)
-            lines.append(f"{_nice(name)} (dominan: {pcts[0][0]}): {pct_str}")
-    groups = group_kabupaten(map_data['kabupaten_data'], _categories(map_data))
-    kab_lines = [f"{cat}: {', '.join(kabs)}" for cat, kabs in groups.items() if kabs]
-    if kab_lines:
-        lines.append("=== KABUPATEN PER KATEGORI ===")
-        lines.extend(kab_lines)
-    return "\n".join(lines)
+    metrics = ''
+    if map_data.get('peta') == 'Verifikasi' and 'accuracy' in map_data:
+        pc = f"Akurasi keseluruhan (PC) mencapai {map_data['accuracy']:.2%}"
+        hss, pss = map_data['hss'], map_data['pss']
+        # None = undefined (utils.calculate_metrics). HSS undefined implies PSS undefined.
+        if hss is None:
+            metrics = (f"{pc}, sedangkan HSS dan PSS tidak dapat dihitung karena seluruh titik "
+                       f"prakiraan dan observasi berada dalam satu kategori yang sama.")
+        elif pss is None:
+            metrics = (f"{pc}, HSS sebesar {hss:.2%}, sedangkan PSS tidak dapat dihitung karena "
+                       f"seluruh titik observasi berada dalam satu kategori.")
+        else:
+            metrics = f"{pc}, HSS sebesar {hss:.2%}, dan PSS sebesar {pss:.2%}."
+    return ' '.join(p for p in (lead, kab_text, metrics) if p)
 
 
 def get_visual_interpretation(map_data, analysis_text=None):
@@ -555,10 +477,21 @@ def get_visual_interpretation(map_data, analysis_text=None):
     # Build grounding data from count_points to reduce hallucination
     grounding = ""
     if map_data.get('province_data') and map_data.get('kabupaten_data'):
+        lines = ["=== PROVINSI ==="]
+        for name, counts in map_data['province_data'].items():
+            pcts = _counts_to_percentages(counts)
+            if pcts:
+                pct_str = ", ".join(f"{cat}: {val}%" for cat, val in pcts)
+                lines.append(f"{_nice(name)} (dominan: {pcts[0][0]}): {pct_str}")
+        groups = group_kabupaten(map_data['kabupaten_data'], _categories(map_data))
+        kab_lines = [f"{cat}: {', '.join(kabs)}" for cat, kabs in groups.items() if kabs]
+        if kab_lines:
+            lines.append("=== KABUPATEN PER KATEGORI ===")
+            lines.extend(kab_lines)
         grounding = (
             "\n\nBerikut data statistik aktual sebagai referensi (GUNAKAN angka ini, "
             "JANGAN mengarang angka sendiri):\n"
-            + _format_grounding(map_data)
+            + "\n".join(lines)
         )
 
     # Include prior analysis text so Gemini avoids repeating it
@@ -603,7 +536,7 @@ def get_visual_interpretation(map_data, analysis_text=None):
         status_update("All models exhausted for visual interpretation")
         return "Interpretasi visual tidak tersedia: semua model API telah mencapai batas kuota."
     status_update("Visual interpretation complete")
-    return _clean_llm_text(response.text)
+    return ' '.join(_MARKDOWN.sub('', response.text or '').split())
 
 
 def get_full_narration(map_data):
@@ -648,29 +581,12 @@ def build_table_data(map_data):
         return None
 
     # Skip if wilayah is kabupaten-level (no meaningful sub-breakdown)
-    if not _per_province(map_data):
+    title = str(map_data.get('nama_wilayah', ''))
+    if not (title.startswith('Provinsi') and 'Kabupaten' not in title):
         return None
 
     if peta == 'HTH':
-        return _build_hth_table(map_data)
-    return _build_kriteria_table(map_data)
-
-
-def _kriteria_column_name(peta, tipe):
-    """Determine the KRITERIA column header based on map/data type."""
-    if peta == 'Verifikasi':
-        return 'Verifikasi'
-    if peta == 'Bias':
-        return 'Bias Curah Hujan'
-    return tipe or 'Kriteria'
-
-
-def _build_kriteria_table(map_data):
-    """Build KRITERIA vs DAERAH table for standard (non-HTH) maps.
-
-    Rows follow the category scheme order (low → high); a category with no
-    kabupaten shows '-'.
-    """
+        return map_data.get('hth_table_data')
     kabupaten_data = map_data.get('kabupaten_data')
     if not kabupaten_data:
         return None
@@ -685,12 +601,13 @@ def _build_kriteria_table(map_data):
         kabs = groups.get(label)
         rows.append([f"{label} ({rng})" if rng else label, ', '.join(kabs) if kabs else '-'])
 
+    if map_data.get('peta') == 'Verifikasi':
+        column_name = 'Verifikasi'
+    elif map_data.get('peta') == 'Bias':
+        column_name = 'Bias Curah Hujan'
+    else:
+        column_name = map_data.get('tipe') or 'Kriteria'
     return {
-        'columns': [_kriteria_column_name(map_data.get('peta'), map_data.get('tipe')), 'Daerah'],
+        'columns': [column_name, 'Daerah'],
         'rows': rows,
     }
-
-
-def _build_hth_table(map_data):
-    """Return pre-computed HTH table data (built in map_creation.py)."""
-    return map_data.get('hth_table_data')

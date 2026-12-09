@@ -42,8 +42,26 @@ STRESS_DIR = '/content/stress_test'
 
 # ── Data generation ─────────────────────────────────────────────────────────
 
-def _load_grid():
-    """Load the ID_GRID.csv coordinate file from cache."""
+def _generate_random_data(jenis, tipe, skala, rng):
+    """Generate synthetic CSV data files for the given map type.
+
+    1. Clips ID_GRID.csv to cfg.wilayah basemap
+    2. Uses ALL clipped points
+    3. Adds random value columns matching the expected schema
+    4. Saves as CSV and sets cfg.file_prakiraan / cfg.file_analisis / cfg.file_hth
+    """
+    os.makedirs(STRESS_DIR, exist_ok=True)
+
+    cfg.file_prakiraan = None
+    cfg.file_analisis = None
+    cfg.file_hth = None
+
+    # Normal uses built-in data, no file needed
+    if jenis == 'Normal':
+        return
+
+    from .static import get_basemap, region_request
+
     grid_path = os.path.join(CACHE_DIR, 'ID_GRID.csv')
     if not os.path.exists(grid_path):
         raise FileNotFoundError(
@@ -51,18 +69,7 @@ def _load_grid():
             "Make sure download_static_files() has been called and "
             "ID_GRID.csv is uploaded to the GitHub release."
         )
-    return pd.read_csv(grid_path)
-
-
-def _clip_grid_to_wilayah():
-    """Load ID_GRID.csv, clip to cfg.wilayah basemap, return clipped coords.
-
-    Returns a DataFrame with LON, LAT columns containing only points
-    that fall within the chosen wilayah boundary.
-    """
-    from .static import get_basemap, region_request
-
-    grid = _load_grid()
+    grid = pd.read_csv(grid_path)
     basemaps = get_basemap(region_request())
     region_name = basemaps['nama_wilayah']
     shp_main = basemaps['shp_main']
@@ -84,28 +91,6 @@ def _clip_grid_to_wilayah():
 
     coords = clipped[['LON', 'LAT']].reset_index(drop=True)
     status_update(f"Clipped grid: {len(coords)} points in {region_name}")
-    return coords
-
-
-def _generate_random_data(jenis, tipe, skala, rng):
-    """Generate synthetic CSV data files for the given map type.
-
-    1. Clips ID_GRID.csv to cfg.wilayah basemap
-    2. Uses ALL clipped points
-    3. Adds random value columns matching the expected schema
-    4. Saves as CSV and sets cfg.file_prakiraan / cfg.file_analisis / cfg.file_hth
-    """
-    os.makedirs(STRESS_DIR, exist_ok=True)
-
-    cfg.file_prakiraan = None
-    cfg.file_analisis = None
-    cfg.file_hth = None
-
-    # Normal uses built-in data, no file needed
-    if jenis == 'Normal':
-        return
-
-    coords = _clip_grid_to_wilayah()
     n = len(coords)
 
     # ── HTH ──

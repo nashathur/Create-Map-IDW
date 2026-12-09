@@ -115,19 +115,28 @@ def test_packaged_font_wins_over_system_copy(tmp_path, monkeypatch):
 
 
 def test_draw_map_uses_package_font_and_leaves_rcparams(monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
     from Main import map_creation
 
-    seen = {}
+    seen = []
 
-    @map_creation._in_package_font
-    def fake_drawer():
-        seen['family'] = list(matplotlib.rcParams['font.family'])
+    @contextmanager
+    def observed_package_font():
+        with static.package_font():
+            seen.append(list(matplotlib.rcParams['font.family']))
+            yield
 
+    monkeypatch.setattr(map_creation, 'package_font', observed_package_font)
     with matplotlib.rc_context({'font.family': ['serif']}):
-        fake_drawer()
+        for draw, args in (
+            (map_creation.draw_map, (SimpleNamespace(columns=[]), 'missing', 'TEST', None, None, ())),
+            (map_creation.draw_scatter_map, (SimpleNamespace(columns=[]), 'missing', 'TEST', {}, ())),
+        ):
+            with pytest.raises(ValueError, match='tidak ditemukan pada DataFrame'):
+                draw(*args)
         assert matplotlib.rcParams['font.family'] == ['serif']
-    assert seen['family'] == ['Liberation Sans']
-    assert map_creation.draw_map.__wrapped__ and map_creation.draw_scatter_map.__wrapped__
+    assert seen == [['Liberation Sans'], ['Liberation Sans']]
 
 
 def test_no_arial_download_references_remain_in_font_code():

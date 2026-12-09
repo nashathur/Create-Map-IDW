@@ -64,7 +64,11 @@ def test_points_clip_non_polygon_union_falls_back(monkeypatch):
     fast = S.clip_points_to_region(pts, {'shp_main': shp})
     basemaps = {'shp_main': shp}
     # A union that is not a (Multi)Polygon, e.g. one with a stray line: the clip uses shp_main itself.
-    monkeypatch.setattr(S, '_union', lambda gs: GeometryCollection(list(gs)))
+    if hasattr(gpd.GeoSeries, 'union_all'):
+        monkeypatch.setattr(gpd.GeoSeries, 'union_all', lambda gs: GeometryCollection(list(gs)))
+    else:
+        monkeypatch.setattr(gpd.GeoSeries, 'unary_union',
+                            property(lambda gs: GeometryCollection(list(gs))))
     slow = S.clip_points_to_region(pts, basemaps)
     assert isinstance(basemaps['shp_main_union'], GeometryCollection)
     ref = gpd.clip(pts, shp)

@@ -5,7 +5,6 @@ Shared plotting helpers + two public entry points: draw_map, draw_scatter_map.
 """
 
 import io
-import functools
 import gc
 import warnings
 from contextlib import contextmanager
@@ -70,51 +69,6 @@ def _no_draw_idle(ax):
     ax.apply_aspect()
 
 
-def _setup_figure(figsize=(20, 20)):
-    fig, ax = plt.subplots(figsize=figsize)
-    fig.set_frameon(False)
-    ax.set_position([0, 0, 1, 1])
-    return fig, ax
-
-
-def _setup_extent(ax, bounds, buffer_frac=0.05):
-    minx, miny, maxx, maxy = bounds
-    x_center = (minx + maxx) / 2
-    y_center = (miny + maxy) / 2
-    x_range = maxx - minx
-    y_range = maxy - miny
-    max_range = max(x_range, y_range)
-    buffer = buffer_frac * max_range
-    ax.set_xlim(x_center - (max_range + buffer) / 2, x_center + (max_range + buffer) / 2)
-    ax.set_ylim(y_center - (max_range + buffer) / 2, y_center + (max_range + buffer) / 2)
-    ax.set_aspect('equal', 'box')
-
-
-def _add_kabupaten_labels(ax, shp_main, fontsize=26, font_style='medium'):
-    status_update("Adding labels")
-    fontprop = fm.FontProperties(fname=font_path(font_style), stretch=115)
-    for _, row in shp_main.iterrows():
-        centroid = row.geometry.centroid
-        ax.annotate(
-            row['KABUPATEN'], (centroid.x, centroid.y),
-            fontsize=fontsize, ha='center', va='center',
-            zorder=4, fontproperties=fontprop
-        )
-
-
-def _calculate_step(range_val):
-    if range_val <= 0.1:
-        return 0.05
-    elif range_val <= 1:
-        return 0.1
-    elif range_val <= 3:
-        return 0.5
-    elif range_val <= 8:
-        return 1.0
-    else:
-        return 2.0
-
-
 def _add_lonlat_ticks(ax, label_tick_fontsize=25, tick_width=3, tick_length=10, padding_label=20):
     ax.grid(c='k', alpha=0.1)
     ax.axis('on')
@@ -124,8 +78,26 @@ def _add_lonlat_ticks(ax, label_tick_fontsize=25, tick_width=3, tick_length=10, 
     xr_ = xlim[1] - xlim[0]
     yr_ = ylim[1] - ylim[0]
 
-    x_step = _calculate_step(xr_)
-    y_step = _calculate_step(yr_)
+    if xr_ <= 0.1:
+        x_step = 0.05
+    elif xr_ <= 1:
+        x_step = 0.1
+    elif xr_ <= 3:
+        x_step = 0.5
+    elif xr_ <= 8:
+        x_step = 1.0
+    else:
+        x_step = 2.0
+    if yr_ <= 0.1:
+        y_step = 0.05
+    elif yr_ <= 1:
+        y_step = 0.1
+    elif yr_ <= 3:
+        y_step = 0.5
+    elif yr_ <= 8:
+        y_step = 1.0
+    else:
+        y_step = 2.0
 
     xticks = np.arange(
         np.floor(xlim[0] / x_step) * x_step,
@@ -226,16 +198,6 @@ def show_hgt(ax, pad=8):
                               vmin=vmin, vmax=vmax)
 
 
-def _save_plot_to_image(fig, dpi=200):
-    status_update("Saving plot to buffer")
-    buf = io.BytesIO()
-    # fig.savefig, not plt.savefig: pyplot follows the save with a full draw_idle()
-    # render whose result is discarded.
-    fig.savefig(buf, format='png', dpi=dpi, transparent=True, bbox_inches='tight')
-    buf.seek(0)
-    return load_image_to_memory(buf)
-
-
 # =============================================================================
 # SHARED CONTEXT: PREPARE & FINALIZE
 # =============================================================================
@@ -301,8 +263,26 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
     decorate(fig, ax), if given, adds the caller's extra artists right before the
     one save, so callers that used to save a second time no longer need to.
     """
-    _setup_extent(ax, ctx['bounds'])
-    _add_kabupaten_labels(ax, ctx['shp_main'])
+    minx, miny, maxx, maxy = ctx['bounds']
+    x_center = (minx + maxx) / 2
+    y_center = (miny + maxy) / 2
+    x_range = maxx - minx
+    y_range = maxy - miny
+    max_range = max(x_range, y_range)
+    buffer = 0.05 * max_range
+    ax.set_xlim(x_center - (max_range + buffer) / 2, x_center + (max_range + buffer) / 2)
+    ax.set_ylim(y_center - (max_range + buffer) / 2, y_center + (max_range + buffer) / 2)
+    ax.set_aspect('equal', 'box')
+
+    status_update("Adding labels")
+    fontprop = fm.FontProperties(fname=font_path('medium'), stretch=115)
+    for _, row in ctx['shp_main'].iterrows():
+        centroid = row.geometry.centroid
+        ax.annotate(
+            row['KABUPATEN'], (centroid.x, centroid.y),
+            fontsize=26, ha='center', va='center',
+            zorder=4, fontproperties=fontprop
+        )
 
     if ctx['others_shp'] is not None and len(ctx['others_shp']) > 0 and not cfg.png_only:
         with _no_draw_idle(ax):
@@ -321,7 +301,13 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
     if decorate is not None:
         decorate(fig, ax)
 
-    img = _save_plot_to_image(fig, dpi=dpi)
+    status_update("Saving plot to buffer")
+    buf = io.BytesIO()
+    # fig.savefig, not plt.savefig: pyplot follows the save with a full draw_idle()
+    # render whose result is discarded.
+    fig.savefig(buf, format='png', dpi=dpi, transparent=True, bbox_inches='tight')
+    buf.seek(0)
+    img = load_image_to_memory(buf)
 
     plot_data = {
         'fig': fig, 'ax': ax,
@@ -474,16 +460,6 @@ def clear_spatial_cache():
 # PUBLIC: RASTER MAP (interpolated)
 # =============================================================================
 
-def _in_package_font(func):
-    """Draw and save the map with the packaged font; the caller's rcParams stay."""
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        with package_font():
-            return func(*args, **kwargs)
-    return wrapper
-
-
-@_in_package_font
 def draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     """
     Create an interpolated raster map from gridded point data (e.g. ECMWF 0.05 deg).
@@ -499,225 +475,208 @@ def draw_map(df, value, jenis, color, levels, info, decorate=None, dpi=200):
     adds its own artists (Verifikasi's metric box, Bias's status line) passes
     them as `decorate`, so they are in the one saved image.
     """
-    if value not in df.columns:
-        raise ValueError(
-            f"Kolom '{value}' tidak ditemukan pada DataFrame. "
-            f"Kolom yang tersedia: {list(df.columns)}. "
-            f"Pastikan file yang diupload memiliki kolom '{value}'."
+    with package_font():
+        if value not in df.columns:
+            raise ValueError(
+                f"Kolom '{value}' tidak ditemukan pada DataFrame. "
+                f"Kolom yang tersedia: {list(df.columns)}. "
+                f"Pastikan file yang diupload memiliki kolom '{value}'."
+            )
+
+        ctx = _prepare_map_context(df, value, jenis, info)
+
+        # ---- Interpolation ----
+        lon_full = ctx['gdf'].geometry.x.to_numpy()
+        lat_full = ctx['gdf'].geometry.y.to_numpy()
+        values_full = ctx['gdf'][value].to_numpy()
+
+        fine = _get_fine_grid(ctx['shp_main'], ctx['shp_crs'])
+
+        unique_values = np.unique(values_full[~np.isnan(values_full)])
+        if len(unique_values) == 0:
+            raise ValueError(
+                f"Kolom '{value}' tidak berisi nilai (semua kosong). "
+                f"Pastikan file yang diupload memiliki data pada kolom '{value}'."
+            )
+        is_discrete = len(unique_values) <= 10
+
+        status_update(f"Starting interpolation ({'nearest' if is_discrete else 'PCHIP'})")
+        interpolated = _interpolate_grid(
+            lon_full, lat_full, values_full.astype(np.float64),
+            fine['x_grid'], fine['y_grid'], discrete=is_discrete
         )
 
-    ctx = _prepare_map_context(df, value, jenis, info)
+        data_array = fine['template'].copy(data=interpolated)
+        data_array = data_array.rio.set_spatial_dims("lon", "lat", inplace=True)
+        clipped_data = clip_raster_to_region(data_array, ctx['basemaps'])
+        status_update("Interpolation complete")
 
-    # ---- Interpolation ----
-    lon_full = ctx['gdf'].geometry.x.to_numpy()
-    lat_full = ctx['gdf'].geometry.y.to_numpy()
-    values_full = ctx['gdf'][value].to_numpy()
-
-    fine = _get_fine_grid(ctx['shp_main'], ctx['shp_crs'])
-
-    unique_values = np.unique(values_full[~np.isnan(values_full)])
-    if len(unique_values) == 0:
-        raise ValueError(
-            f"Kolom '{value}' tidak berisi nilai (semua kosong). "
-            f"Pastikan file yang diupload memiliki data pada kolom '{value}'."
-        )
-    is_discrete = len(unique_values) <= 10
-
-    status_update(f"Starting interpolation ({'nearest' if is_discrete else 'PCHIP'})")
-    interpolated = _interpolate_grid(
-        lon_full, lat_full, values_full.astype(np.float64),
-        fine['x_grid'], fine['y_grid'], discrete=is_discrete
-    )
-
-    data_array = fine['template'].copy(data=interpolated)
-    data_array = data_array.rio.set_spatial_dims("lon", "lat", inplace=True)
-    clipped_data = clip_raster_to_region(data_array, ctx['basemaps'])
-    status_update("Interpolation complete")
-
-    # ---- Colormap ----
-    status_update("Applying colormap")
-    if color is not None:
-        cmap = mcolors.ListedColormap(color) if isinstance(color, list) else color
-    else:
-        cmap = plt.cm.get_cmap('viridis' if not is_discrete else 'Set1', len(unique_values))
-
-    if levels is None:
-        if not is_discrete:
-            vmin, vmax = np.nanmin(clipped_data), np.nanmax(clipped_data)
-            levels = np.linspace(vmin, vmax, 10)
+        # ---- Colormap ----
+        status_update("Applying colormap")
+        if color is not None:
+            cmap = mcolors.ListedColormap(color) if isinstance(color, list) else color
         else:
-            levels = unique_values
+            cmap = plt.cm.get_cmap('viridis' if not is_discrete else 'Set1', len(unique_values))
 
-    norm = mcolors.BoundaryNorm(levels, cmap.N)
-    status_update("Colormap applied")
+        if levels is None:
+            if not is_discrete:
+                vmin, vmax = np.nanmin(clipped_data), np.nanmax(clipped_data)
+                levels = np.linspace(vmin, vmax, 10)
+            else:
+                levels = unique_values
 
-    # ---- Count points by region ----
-    status_update("Counting points by region")
-    clipped_gdf = ctx['clipped_gdf']
-    joined = gpd.sjoin(clipped_gdf, ctx['shp_main'][['PROVINSI', 'KABUPATEN', 'geometry']], predicate='within')
-    province_counts = {}
-    for prov_name, group in joined.groupby('PROVINSI'):
-        province_counts[prov_name] = count_points(group, value, levels)
-    kabupaten_counts = {}
-    for kab_name, group in joined.groupby('KABUPATEN'):
-        kabupaten_counts[kab_name] = count_points(group, value, levels)
-    status_update("Point counting complete")
+        norm = mcolors.BoundaryNorm(levels, cmap.N)
+        status_update("Colormap applied")
 
-    # ---- Plot ----
-    status_update("Creating plot")
-    fig, ax = _setup_figure()
-    ax.axis('off')
+        # ---- Count points by region ----
+        status_update("Counting points by region")
+        clipped_gdf = ctx['clipped_gdf']
+        joined = gpd.sjoin(clipped_gdf, ctx['shp_main'][['PROVINSI', 'KABUPATEN', 'geometry']], predicate='within')
+        province_counts = {}
+        for prov_name, group in joined.groupby('PROVINSI'):
+            province_counts[prov_name] = count_points(group, value, levels)
+        kabupaten_counts = {}
+        for kab_name, group in joined.groupby('KABUPATEN'):
+            kabupaten_counts[kab_name] = count_points(group, value, levels)
+        status_update("Point counting complete")
 
-    if 'spatial_ref' in clipped_data.coords:
-        clipped_data = clipped_data.drop_vars('spatial_ref')
-    # A nearest-neighbour image of the grid, not .plot()'s default pcolormesh:
-    # both colour each output pixel by the grid cell under its centre, so the
-    # saved pixels are the same, and the image draws much faster than a mesh
-    # of ~7 million quads. xarray applies the same levels/norm/cmap handling.
-    # A small grid (one city: ~20 thousand cells) stays a mesh: enlarging an
-    # image to the 4000 px output costs more than drawing that few quads.
-    # The image resamples the values first and colours them after
-    # (interpolation_stage='data'). The default here colours all cells to RGBA
-    # before resampling, which costs about 1 GB more during savefig; with
-    # nearest-neighbour sampling both orders give the same pixels.
-    as_image = _RASTER_AS_IMAGE and clipped_data.size >= _IMAGE_MIN_CELLS
-    if as_image:
-        clipped_data.plot.imshow(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False,
-                                 interpolation_stage='data')
-    else:
-        clipped_data.plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
-    with _no_draw_idle(ax):
-        ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
+        # ---- Plot ----
+        status_update("Creating plot")
+        fig, ax = plt.subplots(figsize=(20, 20))
+        fig.set_frameon(False)
+        ax.set_position([0, 0, 1, 1])
+        ax.axis('off')
 
-    if not cfg.png_only and cfg.peta == 'Probabilistik':
-        ax.grid(c='k', alpha=0.4)
-        for spine in ax.spines.values():
-            spine.set_linewidth(7)
+        if 'spatial_ref' in clipped_data.coords:
+            clipped_data = clipped_data.drop_vars('spatial_ref')
+        # A nearest-neighbour image of the grid, not .plot()'s default pcolormesh:
+        # both colour each output pixel by the grid cell under its centre, so the
+        # saved pixels are the same, and the image draws much faster than a mesh
+        # of ~7 million quads. xarray applies the same levels/norm/cmap handling.
+        # A small grid (one city: ~20 thousand cells) stays a mesh: enlarging an
+        # image to the 4000 px output costs more than drawing that few quads.
+        # The image resamples the values first and colours them after
+        # (interpolation_stage='data'). The default here colours all cells to RGBA
+        # before resampling, which costs about 1 GB more during savefig; with
+        # nearest-neighbour sampling both orders give the same pixels.
+        as_image = _RASTER_AS_IMAGE and clipped_data.size >= _IMAGE_MIN_CELLS
+        if as_image:
+            clipped_data.plot.imshow(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False,
+                                     interpolation_stage='data')
+        else:
+            clipped_data.plot(ax=ax, levels=levels, norm=norm, cmap=cmap, zorder=3, add_colorbar=False)
+        with _no_draw_idle(ax):
+            ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
-    if jenis == 'BIAS':
-        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-        sm.set_array([])
-        cbar = fig.colorbar(
-            sm, ax=ax, orientation='horizontal',
-            fraction=0.046, pad=0.04, shrink=0.8,
-            ticks=levels,
-        )
-        cbar.set_label('Bias (mm)', fontsize=20, fontweight='bold')
-        cbar.ax.tick_params(labelsize=14, rotation=45)
+        if not cfg.png_only and cfg.peta == 'Probabilistik':
+            ax.grid(c='k', alpha=0.4)
+            for spine in ax.spines.values():
+                spine.set_linewidth(7)
 
-    plot_data = _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts, joined_gdf=joined,
-                              decorate=decorate, dpi=dpi)
+        if jenis == 'BIAS':
+            sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+            sm.set_array([])
+            cbar = fig.colorbar(
+                sm, ax=ax, orientation='horizontal',
+                fraction=0.046, pad=0.04, shrink=0.8,
+                ticks=levels,
+            )
+            cbar.set_label('Bias (mm)', fontsize=20, fontweight='bold')
+            cbar.ax.tick_params(labelsize=14, rotation=45)
 
-    del clipped_data, interpolated
-    return plot_data
+        plot_data = _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts, joined_gdf=joined,
+                                  decorate=decorate, dpi=dpi)
 
-
-# =============================================================================
-# HTH TABLE HELPER
-# =============================================================================
-
-_HTH_KLASIFIKASI = {
-    i: f'{label} ({rng})'
-    for i, (label, rng, _) in enumerate(CATEGORY_SCHEMES['HTH'][1]) if i > 0
-}
-
-
-def _build_hth_rows(joined):
-    """Build lightweight HTH table data from the spatial-joined GeoDataFrame.
-
-    Filters out index 0 (Masih Ada Hujan), maps indices to klasifikasi names,
-    and detects optional KECAMATAN/POS columns.
-
-    Returns:
-        dict with 'columns' and 'rows', or None if no data after filtering.
-    """
-    df = joined[joined['INDEKS_HTH'] != 0].copy()
-    if len(df) == 0:
-        return None
-
-    df['KLASIFIKASI'] = df['INDEKS_HTH'].map(_HTH_KLASIFIKASI)
-
-    columns = ['Provinsi', 'Kabupaten']
-    col_keys = ['PROVINSI', 'KABUPATEN']
-
-    if 'KECAMATAN' in df.columns and df['KECAMATAN'].notna().any():
-        columns.append('Kecamatan')
-        col_keys.append('KECAMATAN')
-    if 'POS' in df.columns and df['POS'].notna().any():
-        columns.append('Pos Hujan')
-        col_keys.append('POS')
-
-    columns.append('Indeks HTH')
-
-    df = df.sort_values(['PROVINSI', 'KABUPATEN', 'INDEKS_HTH'])
-
-    rows = []
-    for _, row in df.iterrows():
-        r = [str(row.get(ck, '')) for ck in col_keys]
-        r.append(str(row.get('KLASIFIKASI', '')))
-        rows.append(r)
-
-    # Provinsi and Kabupaten repeat down the sorted rows; word.py merges them.
-    return {'columns': columns, 'rows': rows, 'merge_cols': 2}
+        del clipped_data, interpolated
+        return plot_data
 
 
 # =============================================================================
 # PUBLIC: SCATTER MAP (categorical points)
 # =============================================================================
 
-@_in_package_font
 def draw_scatter_map(df, value, jenis, colors, info):
-    if value not in df.columns:
-        raise ValueError(
-            f"Kolom '{value}' tidak ditemukan pada DataFrame. "
-            f"Kolom yang tersedia: {list(df.columns)}. "
-            f"Pastikan file yang diupload memiliki kolom '{value}'."
-        )
-
-    ctx = _prepare_map_context(df, value, jenis, info)
-    scatter_sizes = {
-        0: 300,
-        1: 550,
-        2: 600,
-        3: 600,
-        4: 600,
-        5: 600,
-    }
-    # ---- Plot ----
-    status_update("Creating scatter plot")
-    fig, ax = _setup_figure()
-    ax.axis('off')
-
-    with _no_draw_idle(ax):
-        ctx['shp_main'].plot(ax=ax, facecolor='#FFFDE7', edgecolor='k', linewidth=1.0, zorder=2)
-        ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
-
-    clipped_gdf = ctx['clipped_gdf']
-    for cat_val, cat_color in colors.items():
-        subset = clipped_gdf[clipped_gdf[value] == cat_val]
-        if len(subset) > 0:
-            ax.scatter(
-                subset.geometry.x, subset.geometry.y,
-                c=cat_color, s=scatter_sizes.get(cat_val, 300),
-                edgecolors='black', linewidths=0.5, zorder=5
+    with package_font():
+        if value not in df.columns:
+            raise ValueError(
+                f"Kolom '{value}' tidak ditemukan pada DataFrame. "
+                f"Kolom yang tersedia: {list(df.columns)}. "
+                f"Pastikan file yang diupload memiliki kolom '{value}'."
             )
 
-    # Region columns already in the input (e.g. a re-uploaded CSV export) would
-    # get _left/_right suffixes; the basemap's are the ones to group by.
-    joined = gpd.sjoin(clipped_gdf.drop(columns=['PROVINSI', 'KABUPATEN'], errors='ignore'),
-                       ctx['shp_main'][['PROVINSI', 'KABUPATEN', 'geometry']], predicate='within')
+        ctx = _prepare_map_context(df, value, jenis, info)
+        scatter_sizes = {
+            0: 300,
+            1: 550,
+            2: 600,
+            3: 600,
+            4: 600,
+            5: 600,
+        }
+        # ---- Plot ----
+        status_update("Creating scatter plot")
+        fig, ax = plt.subplots(figsize=(20, 20))
+        fig.set_frameon(False)
+        ax.set_position([0, 0, 1, 1])
+        ax.axis('off')
 
-    levels = list(colors.keys())
-    province_counts = {p: count_points(g, value, levels) for p, g in joined.groupby('PROVINSI')}
-    kabupaten_counts = {k: count_points(g, value, levels) for k, g in joined.groupby('KABUPATEN')}
+        with _no_draw_idle(ax):
+            ctx['shp_main'].plot(ax=ax, facecolor='#FFFDE7', edgecolor='k', linewidth=1.0, zorder=2)
+            ctx['shp_main'].plot(ax=ax, facecolor="none", edgecolor='k', zorder=4)
 
-    # Pre-compute HTH table data if Word output is requested
-    hth_table = None
-    if cfg.create_word and cfg.peta == 'HTH':
-        hth_table = _build_hth_rows(joined)
+        clipped_gdf = ctx['clipped_gdf']
+        for cat_val, cat_color in colors.items():
+            subset = clipped_gdf[clipped_gdf[value] == cat_val]
+            if len(subset) > 0:
+                ax.scatter(
+                    subset.geometry.x, subset.geometry.y,
+                    c=cat_color, s=scatter_sizes.get(cat_val, 300),
+                    edgecolors='black', linewidths=0.5, zorder=5
+                )
 
-    return _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts,
-                         joined_gdf=joined, hth_table_data=hth_table)
+        # Region columns already in the input (e.g. a re-uploaded CSV export) would
+        # get _left/_right suffixes; the basemap's are the ones to group by.
+        joined = gpd.sjoin(clipped_gdf.drop(columns=['PROVINSI', 'KABUPATEN'], errors='ignore'),
+                           ctx['shp_main'][['PROVINSI', 'KABUPATEN', 'geometry']], predicate='within')
+
+        levels = list(colors.keys())
+        province_counts = {p: count_points(g, value, levels) for p, g in joined.groupby('PROVINSI')}
+        kabupaten_counts = {k: count_points(g, value, levels) for k, g in joined.groupby('KABUPATEN')}
+
+        # Pre-compute HTH table data if Word output is requested
+        hth_table = None
+        if cfg.create_word and cfg.peta == 'HTH':
+            hth_klasifikasi = {
+                i: f'{label} ({rng})'
+                for i, (label, rng, _) in enumerate(CATEGORY_SCHEMES['HTH'][1]) if i > 0
+            }
+            hth_df = joined[joined['INDEKS_HTH'] != 0].copy()
+            if len(hth_df) != 0:
+                hth_df['KLASIFIKASI'] = hth_df['INDEKS_HTH'].map(hth_klasifikasi)
+
+                columns = ['Provinsi', 'Kabupaten']
+                col_keys = ['PROVINSI', 'KABUPATEN']
+
+                if 'KECAMATAN' in hth_df.columns and hth_df['KECAMATAN'].notna().any():
+                    columns.append('Kecamatan')
+                    col_keys.append('KECAMATAN')
+                if 'POS' in hth_df.columns and hth_df['POS'].notna().any():
+                    columns.append('Pos Hujan')
+                    col_keys.append('POS')
+
+                columns.append('Indeks HTH')
+                hth_df = hth_df.sort_values(['PROVINSI', 'KABUPATEN', 'INDEKS_HTH'])
+                rows = []
+                for _, row in hth_df.iterrows():
+                    r = [str(row.get(ck, '')) for ck in col_keys]
+                    r.append(str(row.get('KLASIFIKASI', '')))
+                    rows.append(r)
+
+                # Provinsi and Kabupaten repeat down the sorted rows; word.py merges them.
+                hth_table = {'columns': columns, 'rows': rows, 'merge_cols': 2}
+
+        return _finalize_map(fig, ax, ctx, levels, province_counts, kabupaten_counts,
+                             joined_gdf=joined, hth_table_data=hth_table)
 
 
 # =============================================================================

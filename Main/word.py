@@ -14,133 +14,6 @@ from .status import update as status_update
 from .narasi import get_full_narration, build_table_data
 
 
-def _build_table_subdoc(doc, table_data):
-    """Create a docxtpl subdocument containing a formatted table.
-
-    Args:
-        doc: DocxTemplate instance (needed for new_subdoc).
-        table_data: dict with 'columns' and 'rows' from build_table_data().
-
-    Returns:
-        Subdoc object to embed in the template context.
-    """
-    from docx.shared import Pt
-    from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.oxml.ns import qn
-    from docx.oxml import OxmlElement
-
-    FONT_NAME = 'Times New Roman'
-    FONT_SIZE = Pt(12)
-
-    sd = doc.new_subdoc()
-
-    num_cols = len(table_data['columns'])
-    num_rows = len(table_data['rows']) + 1  # +1 for header
-
-    table = sd.add_table(rows=num_rows, cols=num_cols)
-
-    # Center the table in the document
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-
-    # Apply borders via XML (subdocuments don't have built-in Word styles)
-    tbl = table._tbl
-    tblPr = tbl.tblPr if tbl.tblPr is not None else OxmlElement('w:tblPr')
-    borders = OxmlElement('w:tblBorders')
-    for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
-        el = OxmlElement(f'w:{edge}')
-        el.set(qn('w:val'), 'single')
-        el.set(qn('w:sz'), '4')
-        el.set(qn('w:space'), '0')
-        el.set(qn('w:color'), '000000')
-        borders.append(el)
-    tblPr.append(borders)
-
-    # Auto-fit column widths (let Word determine widths automatically)
-    tbl_layout = OxmlElement('w:tblLayout')
-    tbl_layout.set(qn('w:type'), 'autofit')
-    tblPr.append(tbl_layout)
-
-    def _set_paragraph_spacing(paragraph):
-        """Set 6pt before and after spacing on a paragraph."""
-        paragraph.paragraph_format.space_before = Pt(6)
-        paragraph.paragraph_format.space_after = Pt(6)
-
-    # Cell grid built once: table.cell() rescans the table on every call,
-    # which is quadratic for long HTH station tables.
-    grid = [row.cells for row in table.rows]
-
-    # Cells continuing a vertical merge get no text; the run's top cell holds it.
-    merge_top, merge_cont = set(), set()
-    for j, start, end in _merge_runs(table_data['rows'], table_data.get('merge_cols', 0)):
-        merge_top.add((start, j))
-        merge_cont.update((i, j) for i in range(start + 1, end + 1))
-
-    # ---- Header row ----
-    for j, col_name in enumerate(table_data['columns']):
-        cell = grid[0][j]
-        cell.text = ''
-        p = cell.paragraphs[0]
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _set_paragraph_spacing(p)
-        run = p.add_run(col_name)
-        run.bold = True
-        run.font.size = FONT_SIZE
-        run.font.name = FONT_NAME
-        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-        # Shade header cells grey
-        shading = OxmlElement('w:shd')
-        shading.set(qn('w:fill'), 'BFBFBF')
-        shading.set(qn('w:val'), 'clear')
-        cell._tc.get_or_add_tcPr().append(shading)
-
-    # ---- Data rows ----
-    for i, row_data in enumerate(table_data['rows']):
-        for j, val in enumerate(row_data):
-            cell = grid[i + 1][j]
-            cell.text = ''
-            p = cell.paragraphs[0]
-            _set_paragraph_spacing(p)
-            # Set w:vMerge directly: cell.merge() recurses per row and hits
-            # the recursion limit on runs of ~1000 rows.
-            if (i, j) in merge_cont:
-                cell._tc.vMerge = 'continue'
-                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-                continue
-            if (i, j) in merge_top:
-                cell._tc.vMerge = 'restart'
-            run = p.add_run(val)
-            run.font.size = FONT_SIZE
-            run.font.name = FONT_NAME
-            if j == 0:
-                # Kriteria column: center aligned
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            else:
-                # Daerah column: left aligned
-                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-
-    return sd
-
-
-def _merge_runs(rows, merge_cols):
-    """Yield (col, first_row, last_row) for runs of equal values to merge.
-
-    A run in column j only spans rows that also share columns 0..j-1, so a
-    Kabupaten cell never merges across two Provinsi. Row indices are 0-based
-    over data rows (header excluded); single-row runs are skipped.
-    """
-    for j in range(merge_cols):
-        start = 0
-        for i in range(1, len(rows) + 1):
-            same = (i < len(rows) and rows[i][:j + 1] == rows[start][:j + 1])
-            if not same:
-                if i - 1 > start:
-                    yield j, start, i - 1
-                start = i
-
-
 def _print_fallback(title1, title2, analysis, table_data):
     """Print narration and table to console as a fallback."""
     has_content = analysis or table_data
@@ -163,14 +36,11 @@ def _print_fallback(title1, title2, analysis, table_data):
             for j, val in enumerate(row):
                 col_widths[j] = max(col_widths[j], len(val))
 
-        def fmt_row(vals):
-            return ' | '.join(v.ljust(col_widths[j]) for j, v in enumerate(vals))
-
-        header = fmt_row(columns)
+        header = ' | '.join(v.ljust(col_widths[j]) for j, v in enumerate(columns))
         print(header)
         print('-+-'.join('-' * w for w in col_widths))
         for row in rows:
-            print(fmt_row(row))
+            print(' | '.join(v.ljust(col_widths[j]) for j, v in enumerate(row)))
         print()
 
 
@@ -260,7 +130,103 @@ def arrange_word(map_data):
 
         # Build table for text2 field (if applicable)
         if table_data:
-            text2_content = _build_table_subdoc(doc, table_data)
+            from docx.shared import Pt
+            from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
+            from docx.enum.text import WD_ALIGN_PARAGRAPH
+            from docx.oxml.ns import qn
+            from docx.oxml import OxmlElement
+
+            FONT_NAME = 'Times New Roman'
+            FONT_SIZE = Pt(12)
+
+            sd = doc.new_subdoc()
+            num_cols = len(table_data['columns'])
+            num_rows = len(table_data['rows']) + 1  # +1 for header
+            table = sd.add_table(rows=num_rows, cols=num_cols)
+            table.alignment = WD_TABLE_ALIGNMENT.CENTER
+
+            # Apply borders via XML (subdocuments don't have built-in Word styles)
+            tbl = table._tbl
+            tblPr = tbl.tblPr if tbl.tblPr is not None else OxmlElement('w:tblPr')
+            borders = OxmlElement('w:tblBorders')
+            for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+                el = OxmlElement(f'w:{edge}')
+                el.set(qn('w:val'), 'single')
+                el.set(qn('w:sz'), '4')
+                el.set(qn('w:space'), '0')
+                el.set(qn('w:color'), '000000')
+                borders.append(el)
+            tblPr.append(borders)
+
+            # Auto-fit column widths (let Word determine widths automatically)
+            tbl_layout = OxmlElement('w:tblLayout')
+            tbl_layout.set(qn('w:type'), 'autofit')
+            tblPr.append(tbl_layout)
+
+            # Cell grid built once: table.cell() rescans the table on every call,
+            # which is quadratic for long HTH station tables.
+            grid = [row.cells for row in table.rows]
+
+            # Cells continuing a vertical merge get no text; the run's top cell holds it.
+            merge_top, merge_cont = set(), set()
+            for j in range(table_data.get('merge_cols', 0)):
+                start = 0
+                for i in range(1, len(table_data['rows']) + 1):
+                    same = (i < len(table_data['rows']) and
+                            table_data['rows'][i][:j + 1] == table_data['rows'][start][:j + 1])
+                    if not same:
+                        if i - 1 > start:
+                            merge_top.add((start, j))
+                            merge_cont.update((row, j) for row in range(start + 1, i))
+                        start = i
+
+            # ---- Header row ----
+            for j, col_name in enumerate(table_data['columns']):
+                cell = grid[0][j]
+                cell.text = ''
+                p = cell.paragraphs[0]
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.paragraph_format.space_before = Pt(6)
+                p.paragraph_format.space_after = Pt(6)
+                run = p.add_run(col_name)
+                run.bold = True
+                run.font.size = FONT_SIZE
+                run.font.name = FONT_NAME
+                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                # Shade header cells grey
+                shading = OxmlElement('w:shd')
+                shading.set(qn('w:fill'), 'BFBFBF')
+                shading.set(qn('w:val'), 'clear')
+                cell._tc.get_or_add_tcPr().append(shading)
+
+            # ---- Data rows ----
+            for i, row_data in enumerate(table_data['rows']):
+                for j, val in enumerate(row_data):
+                    cell = grid[i + 1][j]
+                    cell.text = ''
+                    p = cell.paragraphs[0]
+                    p.paragraph_format.space_before = Pt(6)
+                    p.paragraph_format.space_after = Pt(6)
+                    # Set w:vMerge directly: cell.merge() recurses per row and hits
+                    # the recursion limit on runs of ~1000 rows.
+                    if (i, j) in merge_cont:
+                        cell._tc.vMerge = 'continue'
+                        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                        continue
+                    if (i, j) in merge_top:
+                        cell._tc.vMerge = 'restart'
+                    run = p.add_run(val)
+                    run.font.size = FONT_SIZE
+                    run.font.name = FONT_NAME
+                    if j == 0:
+                        # Kriteria column: center aligned
+                        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                    else:
+                        # Daerah column: left aligned
+                        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            text2_content = sd
         else:
             text2_content = ''
 
