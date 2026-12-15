@@ -14,3 +14,10 @@ def update(message):
     padded = message.ljust(_last_len)
     _last_len = len(message)
     print(f"\r{padded}", end="", flush=True)
+
+def end_line():
+    """End the open status line, so the next print() starts on a line of its own."""
+    global _last_len
+    if _last_len:
+        print(flush=True)
+    _last_len = 0

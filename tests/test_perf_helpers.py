@@ -92,12 +92,19 @@ def test_clip_points_to_region_crs_mismatch_keeps_gpd_clip_warning():
         assert got.equals(gpd.clip(pts, shp))
 
 
-def test_union_falls_back_to_unary_union():
-    from Main.static import _union
-
+def test_clip_points_to_region_falls_back_to_unary_union(monkeypatch):
+    from types import SimpleNamespace
+    from Main import static
     class OldSeries:  # geopandas < 1.0 has no union_all
         unary_union = 'U'
-    assert _union(OldSeries()) == 'U'
+    shp = SimpleNamespace(crs='EPSG:4326', geometry=OldSeries())
+    points = SimpleNamespace(crs='EPSG:4326')
+    seen = []
+    monkeypatch.setattr(static.gpd, 'clip', lambda gdf, mask: seen.append((gdf, mask)) or 'clipped')
+    basemaps = {'shp_main': shp}
+    assert static.clip_points_to_region(points, basemaps) == 'clipped'
+    assert basemaps['shp_main_union'] == 'U'
+    assert seen == [(points, shp)]
 
 
 

@@ -7,17 +7,17 @@ import time
 import importlib as _importlib
 
 # ── Eager imports (lightweight, no heavy deps) ───────────────────────────────
-from .config import cfg, CACHE_DIR, is_colab
+from .config import cfg, CACHE_DIR, is_colab, show_in_notebook
 from .upload import upload_files
 from .status import update as status_update
 
-__version__ = "1.0.0"
+__version__ = "1.2.0"
 
 
 # ── Lazy attribute access (PEP 562) ──────────────────────────────────────────
 # Heavy modules are only loaded when their names are first accessed, e.g.
 #   from Main import get_pch   →  triggers import of processors.py
-#   from Main import create_map →  triggers import of map_creation.py
+#   from Main import create_map →  triggers import of run.py
 
 _LAZY_MAP = {
     'download_static_files':      ('.static', 'download_static_files'),
@@ -26,7 +26,11 @@ _LAZY_MAP = {
     'clear_data_cache':           ('.utils', 'clear_data_cache'),
     'load_prakiraan':             ('.utils', 'load_prakiraan'),
     'load_analisis':              ('.utils', 'load_analisis'),
-    'create_map':                 ('.map_creation', 'create_map'),
+    'create_map':                 ('.run', 'create_map'),
+    'expected_outputs':            ('.run', 'expected_outputs'),
+    'MissingOutputs':              ('.run', 'MissingOutputs'),
+    'draw_map':                   ('.map_creation', 'draw_map'),
+    'draw_scatter_map':           ('.map_creation', 'draw_scatter_map'),
     'clear_spatial_cache':        ('.map_creation', 'clear_spatial_cache'),
     'overlay_image':              ('.template', 'overlay_image'),
     'get_analysis':               ('.narasi', 'get_analysis'),
@@ -161,11 +165,7 @@ def execute(peta, tipe, skala, month):
 
     if cfg.png_only or peta == 'Bias':
         if peta == 'Bias':
-            try:
-                from IPython.display import display
-                display(plot_data['image'])
-            except ImportError:
-                pass
+            show_in_notebook(plot_data['image'])
         output_filename = plot_data.get('file_name', 'png_only')
         status_update(f"Completed: {output_filename}")
         duration = time.time() - start_time
@@ -198,6 +198,10 @@ __all__ = [
     'load_analisis',
     'load_hth',
     'create_map',
+    'expected_outputs',
+    'MissingOutputs',
+    'draw_map',
+    'draw_scatter_map',
     'overlay_image',
     'execute',
     'get_pch',

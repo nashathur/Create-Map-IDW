@@ -49,31 +49,6 @@ def _first(cols, *names):
     return next((n for n in names if n in cols), None)
 
 
-def _offers(kind, dasarian, columns):
-    """{map code: value column} a file offers; column None when columns are unknown."""
-    if columns is None:
-        default = {'pch': ['PCH'], 'psh': ['PSH'], 'prob': ['PROB'],
-                   'analisis': ['ACH', 'ASH'], 'spi': ['SPI'], 'hth': ['HTH']}[kind]
-        return {code: None for code in default}
-
-    if kind == 'hth':
-        return {'HTH': None}
-    cols = {standard_column(c) for c in columns}
-    if kind == 'prob':
-        return {'PROB': None} if all(c in cols for c in PROB_COLUMNS) else {}
-
-    das = dasarian is not None
-    # Same preference order as get_pch() / get_psh()
-    found = {
-        'pch': {'PCH': _first(cols, 'CH', 'VAL') if das else _first(cols, 'VAL', 'CH'),
-                'PSH': _first(cols, 'SH')},
-        'psh': {'PSH': _first(cols, 'SH', 'VAL') if das else _first(cols, 'VAL', 'SH')},
-        'analisis': {'ACH': _first(cols, 'CH'), 'ASH': _first(cols, 'SH%'), 'SPI': _first(cols, 'SPI')},
-        'spi': {'SPI': _first(cols, 'SPI')},
-    }[kind]
-    return {code: col for code, col in found.items() if col}
-
-
 def parse_filename(name, columns=None):
     """Detect what one uploaded file is from its name (and its column names, if given).
 
@@ -107,7 +82,28 @@ def parse_filename(name, columns=None):
     else:
         return None
 
-    info['offers'] = _offers(info['kind'], info['dasarian'], columns)
+    kind, dasarian = info['kind'], info['dasarian']
+    if columns is None:
+        default = {'pch': ['PCH'], 'psh': ['PSH'], 'prob': ['PROB'],
+                   'analisis': ['ACH', 'ASH'], 'spi': ['SPI'], 'hth': ['HTH']}[kind]
+        info['offers'] = {code: None for code in default}
+    elif kind == 'hth':
+        info['offers'] = {'HTH': None}
+    else:
+        cols = {standard_column(c) for c in columns}
+        if kind == 'prob':
+            info['offers'] = {'PROB': None} if all(c in cols for c in PROB_COLUMNS) else {}
+        else:
+            das = dasarian is not None
+            # Same preference order as get_pch() / get_psh()
+            found = {
+                'pch': {'PCH': _first(cols, 'CH', 'VAL') if das else _first(cols, 'VAL', 'CH'),
+                        'PSH': _first(cols, 'SH')},
+                'psh': {'PSH': _first(cols, 'SH', 'VAL') if das else _first(cols, 'VAL', 'SH')},
+                'analisis': {'ACH': _first(cols, 'CH'), 'ASH': _first(cols, 'SH%'), 'SPI': _first(cols, 'SPI')},
+                'spi': {'SPI': _first(cols, 'SPI')},
+            }[kind]
+            info['offers'] = {code: col for code, col in found.items() if col}
     return info
 
 
@@ -126,21 +122,6 @@ def map_stem(entry):
     return stem
 
 
-def _entry(code, f, kolom, file_pembanding=None, kolom_pembanding=None):
-    peta, tipe = MAPS[code]
-    e = dict(code=code, peta=peta, tipe=tipe,
-             skala='Dasarian' if f['dasarian'] else 'Bulanan',
-             file=f['file'], kolom=kolom,
-             file_pembanding=file_pembanding, kolom_pembanding=kolom_pembanding,
-             cadangan=False,
-             **{k: f[k] for k in ('year', 'month', 'dasarian', 'year_ver', 'month_ver', 'dasarian_ver')})
-    # Ranking among maps of the same code and period: a psh file beats the
-    # SH column of a pch file, then the newest version wins.
-    e['_rank'] = (not (code == 'PSH' and f['kind'] == 'pch'), f['version'] or ())
-    e['stem'] = map_stem(e)
-    return e
-
-
 def detect_maps(files):
     """Maps offered by parsed files (parse_filename() results; None entries are skipped).
 
@@ -149,7 +130,20 @@ def detect_maps(files):
     several maps share code and period, all but the best are marked cadangan.
     """
     files = [f for f in files if f]
-    maps = [_entry(code, f, col) for f in files for code, col in f['offers'].items()]
+    maps = []
+    for f in files:
+        for code, col in f['offers'].items():
+            peta, tipe = MAPS[code]
+            e = dict(code=code, peta=peta, tipe=tipe,
+                     skala='Dasarian' if f['dasarian'] else 'Bulanan',
+                     file=f['file'], kolom=col,
+                     file_pembanding=None, kolom_pembanding=None,
+                     cadangan=False,
+                     **{k: f[k] for k in ('year', 'month', 'dasarian', 'year_ver', 'month_ver', 'dasarian_ver')})
+            # Ranking among maps of the same code and period: a psh file beats the SH column of a pch file.
+            e['_rank'] = (not (code == 'PSH' and f['kind'] == 'pch'), f['version'] or ())
+            e['stem'] = map_stem(e)
+            maps.append(e)
 
     analisis_ch = [m for m in maps if m['code'] == 'ACH']
     for p in [m for m in maps if m['code'] == 'PCH']:
@@ -157,7 +151,16 @@ def detect_maps(files):
             if (p['year'], p['month'], p['dasarian']) == (a['year'], a['month'], a['dasarian']):
                 src = next(f for f in files if f['file'] == p['file'])
                 for code in ('VER', 'BIAS'):
-                    maps.append(_entry(code, src, p['kolom'], a['file'], a['kolom']))
+                    peta, tipe = MAPS[code]
+                    e = dict(code=code, peta=peta, tipe=tipe,
+                             skala='Dasarian' if src['dasarian'] else 'Bulanan',
+                             file=src['file'], kolom=p['kolom'],
+                             file_pembanding=a['file'], kolom_pembanding=a['kolom'],
+                             cadangan=False,
+                             **{k: src[k] for k in ('year', 'month', 'dasarian', 'year_ver', 'month_ver', 'dasarian_ver')})
+                    e['_rank'] = (not (code == 'PSH' and src['kind'] == 'pch'), src['version'] or ())
+                    e['stem'] = map_stem(e)
+                    maps.append(e)
 
     best = {}
     for m in sorted(maps, key=lambda m: m['_rank'], reverse=True):

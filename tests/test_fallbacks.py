@@ -35,7 +35,7 @@ def _render(monkeypatch, as_image):
     rng = np.random.default_rng(11)
     df = pd.DataFrame({'LON': lon.ravel(), 'LAT': lat.ravel(), 'VAL': rng.uniform(0, 700, lat.size)})
     levels = [0, 100, 300, 500, 1000]
-    pd_ = M.create_map(df, 'VAL', 'PCH', ['#a00', '#0a0', '#00a', '#000'], levels,
+    pd_ = M.draw_map(df, 'VAL', 'PCH', ['#a00', '#0a0', '#00a', '#000'], levels,
                        (2026, 1, 1, 2025, 12, 1, 'Uji'), dpi=50)
     plt.close('all')
     return np.asarray(pd_['image']), pd_['province_data'], pd_['kabupaten_data']
@@ -64,7 +64,11 @@ def test_points_clip_non_polygon_union_falls_back(monkeypatch):
     fast = S.clip_points_to_region(pts, {'shp_main': shp})
     basemaps = {'shp_main': shp}
     # A union that is not a (Multi)Polygon, e.g. one with a stray line: the clip uses shp_main itself.
-    monkeypatch.setattr(S, '_union', lambda gs: GeometryCollection(list(gs)))
+    if hasattr(gpd.GeoSeries, 'union_all'):
+        monkeypatch.setattr(gpd.GeoSeries, 'union_all', lambda gs: GeometryCollection(list(gs)))
+    else:
+        monkeypatch.setattr(gpd.GeoSeries, 'unary_union',
+                            property(lambda gs: GeometryCollection(list(gs))))
     slow = S.clip_points_to_region(pts, basemaps)
     assert isinstance(basemaps['shp_main_union'], GeometryCollection)
     ref = gpd.clip(pts, shp)

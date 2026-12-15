@@ -68,7 +68,18 @@ def log_execution(cfg, output_filename, duration):
         "jenis_peta": cfg.peta,
         "tipe_peta": cfg.tipe,
         "skala_peta": cfg.skala,
-        "wilayah": cfg.wilayah,
+    }
+    wilayah = cfg.wilayah
+    if wilayah:
+        row["wilayah"] = wilayah
+    else:
+        # Import only for runs that need the field based region label.
+        from .static import split_names
+        parts = ((label, split_names(value)) for label, value in
+                 (("provinsi", cfg.provinsi), ("kabupaten", cfg.kabupaten)))
+        row["wilayah"] = "; ".join(
+            f"{label}: {', '.join(items)}" for label, items in parts if items)
+    row.update({
         "year": cfg.year,
         "month": cfg.month,
         "dasarian": cfg.dasarian,
@@ -79,7 +90,7 @@ def log_execution(cfg, output_filename, duration):
         "hgt": cfg.hgt,
         "output_file": output_filename,
         "duration_seconds": round(duration, 2),
-    }
+    })
 
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=FIELDNAMES)

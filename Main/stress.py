@@ -25,7 +25,7 @@ PROVINCES = [
     'Kalimantan Barat', 'Kalimantan Tengah', 'Kalimantan Selatan',
     'Kalimantan Timur', 'Kalimantan Utara',
     'Jawa Barat', 'Jawa Tengah', 'Jawa Timur',
-    'Banten', 'DKI Jakarta', 'DI Yogyakarta',
+    'Banten', 'DKI Jakarta', 'Daerah Istimewa Yogyakarta',
     'Bali', 'Nusa Tenggara Barat', 'Nusa Tenggara Timur',
     'Sumatera Utara', 'Sumatera Barat', 'Sumatera Selatan',
     'Riau', 'Jambi', 'Bengkulu', 'Lampung',
@@ -41,50 +41,6 @@ STRESS_DIR = '/content/stress_test'
 
 
 # ── Data generation ─────────────────────────────────────────────────────────
-
-def _load_grid():
-    """Load the ID_GRID.csv coordinate file from cache."""
-    grid_path = os.path.join(CACHE_DIR, 'ID_GRID.csv')
-    if not os.path.exists(grid_path):
-        raise FileNotFoundError(
-            f"ID_GRID.csv not found at {grid_path}. "
-            "Make sure download_static_files() has been called and "
-            "ID_GRID.csv is uploaded to the GitHub release."
-        )
-    return pd.read_csv(grid_path)
-
-
-def _clip_grid_to_wilayah():
-    """Load ID_GRID.csv, clip to cfg.wilayah basemap, return clipped coords.
-
-    Returns a DataFrame with LON, LAT columns containing only points
-    that fall within the chosen wilayah boundary.
-    """
-    from .static import get_basemap
-
-    grid = _load_grid()
-    basemaps = get_basemap(cfg.wilayah)
-    shp_main = basemaps['shp_main']
-    shp_crs = basemaps['crs']
-
-    gdf = gpd.GeoDataFrame(
-        grid,
-        geometry=gpd.points_from_xy(grid.LON, grid.LAT),
-        crs=shp_crs,
-    )
-    clipped = gpd.clip(gdf, shp_main)
-
-    if clipped.empty:
-        raise ValueError(
-            f"No points from ID_GRID.csv fall within wilayah '{cfg.wilayah}'. "
-            f"Total grid points: {len(grid)}, clipped: 0. "
-            "Check that ID_GRID.csv has sufficient coverage for this region."
-        )
-
-    coords = clipped[['LON', 'LAT']].reset_index(drop=True)
-    status_update(f"Clipped grid: {len(coords)} points in {cfg.wilayah}")
-    return coords
-
 
 def _generate_random_data(jenis, tipe, skala, rng):
     """Generate synthetic CSV data files for the given map type.
@@ -104,7 +60,37 @@ def _generate_random_data(jenis, tipe, skala, rng):
     if jenis == 'Normal':
         return
 
-    coords = _clip_grid_to_wilayah()
+    from .static import get_basemap, region_request
+
+    grid_path = os.path.join(CACHE_DIR, 'ID_GRID.csv')
+    if not os.path.exists(grid_path):
+        raise FileNotFoundError(
+            f"ID_GRID.csv not found at {grid_path}. "
+            "Make sure download_static_files() has been called and "
+            "ID_GRID.csv is uploaded to the GitHub release."
+        )
+    grid = pd.read_csv(grid_path)
+    basemaps = get_basemap(region_request())
+    region_name = basemaps['nama_wilayah']
+    shp_main = basemaps['shp_main']
+    shp_crs = basemaps['crs']
+
+    gdf = gpd.GeoDataFrame(
+        grid,
+        geometry=gpd.points_from_xy(grid.LON, grid.LAT),
+        crs=shp_crs,
+    )
+    clipped = gpd.clip(gdf, shp_main)
+
+    if clipped.empty:
+        raise ValueError(
+            f"No points from ID_GRID.csv fall within wilayah '{region_name}'. "
+            f"Total grid points: {len(grid)}, clipped: 0. "
+            "Check that ID_GRID.csv has sufficient coverage for this region."
+        )
+
+    coords = clipped[['LON', 'LAT']].reset_index(drop=True)
+    status_update(f"Clipped grid: {len(coords)} points in {region_name}")
     n = len(coords)
 
     # ── HTH ──
@@ -223,7 +209,9 @@ def random_config(seed=None):
     cfg.jenis_peta = jenis
     cfg.tipe_peta = [tipe]
     cfg.skala_peta = skala
-    cfg.wilayah = wilayah
+    cfg.wilayah = None
+    cfg.provinsi = [wilayah]
+    cfg.kabupaten = None
     cfg.year = year
     cfg.months = [month]
     cfg.month_ver = month_ver
@@ -243,7 +231,7 @@ def random_config(seed=None):
         'jenis': jenis,
         'tipe': tipe,
         'skala': skala,
-        'wilayah': wilayah,
+        'provinsi': wilayah,
         'year': year,
         'month': month,
         'dasarian': dasarian,
@@ -290,7 +278,7 @@ def run_stress_test():
         month = config['month']
 
         status_update(
-            f"[{i + 1}/{n}] {jenis} | {tipe} | {skala} | {config['wilayah']}"
+            f"[{i + 1}/{n}] {jenis} | {tipe} | {skala} | {config['provinsi']}"
         )
 
         try:
@@ -342,7 +330,7 @@ def run_stress_test():
                     _export_csv(plot_data)
 
             # Overlay template (unless png_only)
-            if not cfg.png_only:
+            if not cfg.png_only and jenis != 'Bias':
                 map_data = overlay_image(plot_data)
                 if cfg.create_word:
                     arrange_word(map_data)

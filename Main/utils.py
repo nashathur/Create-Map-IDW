@@ -79,14 +79,6 @@ def standard_column(col):
     return col
 
 
-def _normalize_columns(df):
-    """Normalize common column name variants to standard names."""
-    col_map = {col: standard_column(col) for col in df.columns if standard_column(col) != col}
-    if col_map:
-        df = df.rename(columns=col_map)
-    return df
-
-
 def pick_column(df, kolom, *fallback):
     """Value column to map: *kolom* (cfg.kolom) when set, else the first *fallback* present.
 
@@ -101,17 +93,6 @@ def pick_column(df, kolom, *fallback):
             f"Kolom yang tersedia: {list(df.columns)}."
         )
     return next((c for c in fallback if c in df.columns), None)
-
-
-def _validate_lonlat(df, source_name):
-    """Validate that LON and LAT columns exist in the DataFrame."""
-    missing = [c for c in ('LON', 'LAT') if c not in df.columns]
-    if missing:
-        raise ValueError(
-            f"Kolom {', '.join(missing)} tidak ditemukan pada file {source_name}. "
-            f"Kolom yang tersedia: {list(df.columns)}. "
-            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
-        )
 
 
 def load_prakiraan(copy=False):
@@ -140,8 +121,17 @@ def load_prakiraan(copy=False):
     else:
         raise FileNotFoundError(f"Format file tidak didukung: {filepath}. Gunakan file .csv, .xlsx, atau .xls.")
 
-    df_prakiraan = _normalize_columns(df_prakiraan)
-    _validate_lonlat(df_prakiraan, filepath)
+    col_map = {col: standard_column(col) for col in df_prakiraan.columns
+               if standard_column(col) != col}
+    if col_map:
+        df_prakiraan = df_prakiraan.rename(columns=col_map)
+    missing = [c for c in ('LON', 'LAT') if c not in df_prakiraan.columns]
+    if missing:
+        raise ValueError(
+            f"Kolom {', '.join(missing)} tidak ditemukan pada file {filepath}. "
+            f"Kolom yang tersedia: {list(df_prakiraan.columns)}. "
+            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
+        )
 
     df_prakiraan[['LON', 'LAT']] = df_prakiraan[['LON', 'LAT']].round(2)
     status_update(f"File {filepath} loaded successfully")
@@ -176,8 +166,17 @@ def load_analisis(copy=False):
     else:
         raise FileNotFoundError(f"Format file tidak didukung: {filepath}. Gunakan file .csv, .xlsx, atau .xls.")
 
-    df_analisis = _normalize_columns(df_analisis)
-    _validate_lonlat(df_analisis, filepath)
+    col_map = {col: standard_column(col) for col in df_analisis.columns
+               if standard_column(col) != col}
+    if col_map:
+        df_analisis = df_analisis.rename(columns=col_map)
+    missing = [c for c in ('LON', 'LAT') if c not in df_analisis.columns]
+    if missing:
+        raise ValueError(
+            f"Kolom {', '.join(missing)} tidak ditemukan pada file {filepath}. "
+            f"Kolom yang tersedia: {list(df_analisis.columns)}. "
+            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
+        )
 
     df_analisis[['LON', 'LAT']] = df_analisis[['LON', 'LAT']].round(2)
     status_update(f"File {filepath} loaded successfully")
@@ -316,23 +315,37 @@ def dasarian_romawi(number):
     das_romawi = {1: 'I', 2: 'II', 3: 'III'}
     return das_romawi[number]
 
-def dasarian_to_date(dasarian):
-    dasarian_date = {1: '11', 2: '21', 3: '1'}
-    return dasarian_date[dasarian]
+def dasarian_update_date(dasarian, month, year):
+    """The HTH 'Update' date: the day after the dasarian ends ('11 Januari 2026',
+    '21 Januari 2026'); dasarian III rolls to the 1st of the next month, and
+    December's into January of the next year ('1 Januari 2027')."""
+    if dasarian == 3:
+        month, year = (1, year + 1) if month == 12 else (month + 1, year)
+    day = {1: 11, 2: 21, 3: 1}[dasarian]
+    return f"{day} {number_to_bulan(month)} {year}"
 # =============================================================================
 # METRICS
 # =============================================================================
 
 def cohen_kappa(y1, y2):
+    """Cohen's kappa (= multi-category HSS). None when undefined: chance
+    agreement is 1, i.e. both series sit entirely in the same one category (0/0)."""
     y1 = np.asarray(y1)
     y2 = np.asarray(y2)
     n = len(y1)
     labels = np.unique(np.concatenate([y1, y2]))
-    po = np.sum(y1 == y2) / n
-    pe = sum((np.sum(y1 == c) * np.sum(y2 == c)) for c in labels) / (n * n)
-    return (po - pe) / (1 - pe) if pe != 1 else 0.0
+    agree = int(np.sum(y1 == y2))
+    chance = sum(int(np.sum(y1 == c)) * int(np.sum(y2 == c)) for c in labels)
+    if chance == n * n:  # integer counts: exact test, no float round-off
+        return None
+    po = agree / n
+    pe = chance / (n * n)
+    return (po - pe) / (1 - pe)
 
 def calculate_metrics(forecast_series, actual_series, contingency_table):
+    """Return (accuracy, hss, pss). hss/pss are None when undefined: PSS whenever
+    every observation is in one category (no observed variance, denominator 0),
+    HSS when forecast and observation are both entirely in the same one category."""
     status_update("Calculating verification metrics")
     total = contingency_table.loc['All', 'All']
 
@@ -347,7 +360,8 @@ def calculate_metrics(forecast_series, actual_series, contingency_table):
     pixoi = sum(contingency_table_probabilistic.iloc[i, -1] * contingency_table_probabilistic.iloc[-1, i] for i in range(n_categories))
     hits = sum(contingency_table_probabilistic.iloc[i, i] for i in range(n_categories))
     oi2 = sum(contingency_table_probabilistic.iloc[-1, i]**2 for i in range(n_categories))
-    pss = (hits - pixoi) / (1 - oi2)
+    observed_categories = sum(contingency_table.iloc[-1, i] > 0 for i in range(n_categories))
+    pss = None if observed_categories <= 1 else (hits - pixoi) / (1 - oi2)
     status_update("Metrics calculation complete")
     return accuracy, hss, pss
 

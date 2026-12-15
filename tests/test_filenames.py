@@ -122,7 +122,7 @@ def test_pick_column():
 
 @pytest.fixture
 def restore_cfg():
-    names = ('ask_upload', 'output_dir', 'file_prakiraan', 'file_analisis', 'file_hth')
+    names = ('ask_upload', 'output_dir', 'output_is_final', 'file_prakiraan', 'file_analisis', 'file_hth')
     saved = {n: getattr(cfg, n) for n in names}
     yield
     for n, v in saved.items():
@@ -143,6 +143,18 @@ def test_output_dir_used_for_csv(restore_cfg, tmp_path):
     df = pd.DataFrame({'LON': [131.0], 'LAT': [-1.0], 'CH': [120.0]})
     _export_csv({'joined_gdf': df, 'value': 'CH', 'file_name': 'peta.png'})
     assert list(pd.read_csv(tmp_path / 'peta.csv').columns) == ['LON', 'LAT', 'CH']
+
+
+def test_probabilistik_csvs_do_not_overwrite(restore_cfg, tmp_path):
+    # The six sub-maps share one file_name when drawn within the same second.
+    from Main.map_creation import _export_csv
+    cfg.output_dir = str(tmp_path)
+    keys = ('b50', 'b100', 'b150', 'a50', 'a100', 'a150')
+    for i, key in enumerate(keys):
+        df = pd.DataFrame({'LON': [131.0], 'LAT': [-1.0], key: [float(i)]})
+        _export_csv({'joined_gdf': df, 'value': key, 'file_name': 'plot_x.png'})
+    for i, key in enumerate(keys):
+        assert pd.read_csv(tmp_path / f'plot_x_{key}.csv')[key].tolist() == [float(i)]
 
 
 def test_github_token_env_first(monkeypatch):

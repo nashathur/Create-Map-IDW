@@ -11,14 +11,20 @@ import geopandas as gpd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
-from .config import cfg, CACHE_DIR
-from .static import get_basemap, redownload, clip_points_to_region
+from .config import cfg
+from .static import get_basemap, clip_points_to_region, region_request, packaged_asset
 from .utils import (
     load_prakiraan, load_analisis,
     arrange_table, calculate_metrics, pick_column, standard_column
 )
-from .map_creation import create_map, create_scatter_map, show_hgt
+from .map_creation import draw_map, draw_scatter_map
 from .status import update as status_update
+
+
+def _info():
+    """The period and region tuple every draw_map / draw_scatter_map call takes, from cfg."""
+    return (cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver,
+            region_request())
 
 
 # =============================================================================
@@ -91,7 +97,7 @@ def get_pch():
         levels = [0, 10, 20, 50, 75, 100, 150, 200, 300, 1000]
         color = ['#340900', '#8E2800', '#DC6200', '#EFA800', '#eae100', '#e0fe7c', '#8bd48b', '#369134', '#00450c']
     
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
     
     if cfg.skala == 'Bulanan':
         value = pick_column(df_pch, cfg.kolom, 'VAL', 'CH')
@@ -103,7 +109,7 @@ def get_pch():
             )
         jenis = 'PCH'
         status_update(f"Creating {jenis} Map")
-        plot_data = create_map(df_pch, value, jenis, color, levels, info)
+        plot_data = draw_map(df_pch, value, jenis, color, levels, info)
         return plot_data
     else:
         value = pick_column(df_pch, cfg.kolom, 'CH', 'VAL')
@@ -116,7 +122,7 @@ def get_pch():
         jenis = 'PCHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_pch, value, jenis, color, levels, info)
+    plot_data = draw_map(df_pch, value, jenis, color, levels, info)
     del df_pch
     return plot_data
 
@@ -125,7 +131,7 @@ def get_psh():
     levels = [0, 30, 50, 85, 115, 150, 200, 500]
     df_psh = load_prakiraan()
     color = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
     
     if cfg.skala == 'Bulanan':
         value = pick_column(df_psh, cfg.kolom, 'VAL', 'SH')
@@ -147,7 +153,7 @@ def get_psh():
         jenis = 'PSHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_psh, value, jenis, color, levels, info)
+    plot_data = draw_map(df_psh, value, jenis, color, levels, info)
     del df_psh
     return plot_data
 
@@ -173,7 +179,7 @@ def get_ach():
             f"Kolom yang tersedia: {list(df_ach.columns)}. "
             f"Untuk peta Analisis Curah Hujan, file harus memiliki kolom CH (Curah Hujan)."
         )
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
 
     if cfg.skala == 'Bulanan':
         jenis = 'ACH'
@@ -181,14 +187,14 @@ def get_ach():
         jenis = 'ACHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_ach, value, jenis, color, levels, info)
+    plot_data = draw_map(df_ach, value, jenis, color, levels, info)
     del df_ach
     return plot_data
 
 
 def get_ash():
     status_update("Processing ASH")
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
     df_ash = load_analisis()
     levels = [0, 30, 50, 85, 115, 150, 200, 500]
     color = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
@@ -207,7 +213,7 @@ def get_ash():
         jenis = 'ASHdas'
 
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_ash, value, jenis, color, levels, info)
+    plot_data = draw_map(df_ash, value, jenis, color, levels, info)
     del df_ash
     return plot_data
 
@@ -244,11 +250,11 @@ def get_spi():
              '#267300',  # Basah          (1.5 .. 2)
              '#00B0F0']  # Sangat Basah   (>= 2)
 
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
 
     jenis = 'SPI'
     status_update(f"Creating {jenis} Map")
-    plot_data = create_map(df_spi, value, jenis, color, levels, info)
+    plot_data = draw_map(df_spi, value, jenis, color, levels, info)
     del df_spi
     return plot_data
 
@@ -259,7 +265,7 @@ def get_spi():
 
 def get_pch_prob():
     status_update("Processing PCH Prob")
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
     df_prob = load_prakiraan()
     
     required_prob_cols = ['b50', 'b100', 'b150', 'a50', 'a100', 'a150']
@@ -280,22 +286,22 @@ def get_pch_prob():
         jenis = 'PCH_Prob_das'
 
     status_update("Processing PCH Prob b50")
-    result_b50 = create_map(df_prob, 'b50', jenis, color, levels, info)
+    result_b50 = draw_map(df_prob, 'b50', jenis, color, levels, info)
 
     status_update("Processing PCH Prob b100")
-    result_b100 = create_map(df_prob, 'b100', jenis, color, levels, info)
+    result_b100 = draw_map(df_prob, 'b100', jenis, color, levels, info)
 
     status_update("Processing PCH Prob b150")
-    result_b150 = create_map(df_prob, 'b150', jenis, color, levels, info)
+    result_b150 = draw_map(df_prob, 'b150', jenis, color, levels, info)
 
     status_update("Processing PCH Prob a50")
-    result_a50 = create_map(df_prob, 'a50', jenis, color, levels, info)
+    result_a50 = draw_map(df_prob, 'a50', jenis, color, levels, info)
 
     status_update("Processing PCH Prob a100")
-    result_a100 = create_map(df_prob, 'a100', jenis, color, levels, info)
+    result_a100 = draw_map(df_prob, 'a100', jenis, color, levels, info)
 
     status_update("Processing PCH Prob a150")
-    result_a150 = create_map(df_prob, 'a150', jenis, color, levels, info)
+    result_a150 = draw_map(df_prob, 'a150', jenis, color, levels, info)
 
     status_update("Processing PCH Prob done")
     plot_data = {
@@ -344,17 +350,10 @@ def get_hth():
         6: '#FF0000',
     }
 
-    info = (
-        cfg.year, cfg.month,
-        cfg.dasarian,
-        cfg.year_ver,
-        cfg.month_ver,
-        cfg.dasarian_ver,
-        cfg.wilayah,
-    )
+    info = _info()
 
     status_update("Creating HTH Map")
-    plot_data = create_scatter_map(df_hth, 'INDEKS_HTH', 'HTH', hth_colors, info)
+    plot_data = draw_scatter_map(df_hth, 'INDEKS_HTH', 'HTH', hth_colors, info)
     return plot_data
 
 
@@ -362,23 +361,18 @@ def get_hth():
 # VERIFIKASI
 # =============================================================================
 
-def _verif_mode():
-    """cfg.verif_mode in any case/spacing -> 'kuantitatif' or 'kualitatif'; anything else raises."""
+def get_verif():
+    # Normalize case and spacing before validating the selected verification mode.
     mode = str(cfg.verif_mode).strip().lower()
     if mode not in ('kuantitatif', 'kualitatif'):
         raise ValueError(
             f"Nilai verif_mode tidak valid: {cfg.verif_mode!r}. Pilih 'kuantitatif' atau 'kualitatif'."
         )
-    return mode
-
-
-def get_verif():
-    mode = _verif_mode()
     status_update("Processing Verifikasi")
     df_prakiraan, df_analisis, merged_df = arrange_table()
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
 
-    basemaps = get_basemap(cfg.wilayah)
+    basemaps = get_basemap(info[-1])
     shp_main = basemaps['shp_main']
     shp_crs = basemaps['crs']
     status_update("Basemap loaded")
@@ -428,8 +422,8 @@ def get_verif():
 
         status_update("Adding metrics to plot")
         ax.text(x_pos, top_space, f"Akurasi (PC): {((accuracy)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='bold', zorder=11)
-        ax.text(x_pos, middle_space, f"HSS: {((hss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
-        ax.text(x_pos, bottom_space, f"PSS: {((pss)*100):.0f}%", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, middle_space, f"HSS: {'-' if hss is None else f'{hss * 100:.0f}%'}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
+        ax.text(x_pos, bottom_space, f"PSS: {'-' if pss is None else f'{pss * 100:.0f}%'}", fontsize=32, ha='left', va='center', fontweight='normal', zorder=11)
 
         rect_x = x_pos - (space * 0.5)
         rect_y = bottom_space - (space * 0.75)
@@ -437,8 +431,8 @@ def get_verif():
         status_update("Saving verification plot")
 
     status_update("Creating verification map")
-    # add_metrics runs inside create_map, just before its one save (at 100 dpi).
-    plot_data = create_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
+    # add_metrics runs inside draw_map, just before its one save (at 100 dpi).
+    plot_data = draw_map(clipped_merged_df, value, jenis, color, levels, info, decorate=add_metrics, dpi=100)
 
     del df_prakiraan, df_analisis, merged_df, gdf_merged, clipped_merged_df
 
@@ -458,15 +452,11 @@ def get_verif():
 
 def get_normal():
     status_update("Processing Normal map")
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
     normal_filename = "DATA_CH_NORMAL_PAPBAR_1991_2020.xlsx"
     status_update("Loading normal data")
-    try:
-        df_normal = pd.read_excel(os.path.join(CACHE_DIR, normal_filename))
-    except Exception:
-        status_update(f"{normal_filename} is missing or corrupted, re-downloading")
-        redownload(normal_filename)
-        df_normal = pd.read_excel(os.path.join(CACHE_DIR, normal_filename))
+    with packaged_asset(normal_filename) as normal_path:
+        df_normal = pd.read_excel(normal_path)
     df_normal[['LON', 'LAT']] = df_normal[['LON', 'LAT']].round(2)
     df_normal = df_normal.drop(columns=['PROVINSI', 'KABUPATEN'], errors='ignore')
     levels = [0, 20, 50, 100, 150, 200, 300, 400, 500, 1000]
@@ -474,14 +464,14 @@ def get_normal():
     value = cfg.month
     jenis = 'NORMAL'
     status_update("Creating normal map")
-    plot_data = create_map(df_normal, value, jenis, color, levels, info)
+    plot_data = draw_map(df_normal, value, jenis, color, levels, info)
     return plot_data
 
 
 def bias_map():
     status_update("Processing Bias map")
     df_prakiraan, df_analisis, merged_df = arrange_table()
-    info = cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver, cfg.wilayah
+    info = _info()
 
     # Resolve prakiraan value column (VAL or CH_forecast from merge). A chosen
     # cfg.kolom was already checked by arrange_table; the merge may suffix it.
@@ -516,19 +506,14 @@ def bias_map():
     color = ['#af3547', '#c74651', '#dc5b5e', '#ea7972', '#f19580', '#f5ae8a', '#f7c69a', '#ffffff', '#ffffff', '#bbe3f0', '#95d8ee', '#62cdef', '#34c0ec', '#0cafe4', '#0094d2', '#0074bc']
     value = 'bias'
     jenis = 'BIAS'
-    def add_hgt(fig, ax):
-        # The bias map always shows the ocean depth layer. create_map draws it
-        # when cfg.hgt is on (a second opaque copy would change no pixel);
-        # otherwise it is added here.
-        if not cfg.hgt:
-            status_update("Loading ocean depth layer")
-            show_hgt(ax)
-            status_update("Ocean depth layer loaded")
+    def before_save(fig, ax):
+        # Bias draws the depth layer only when draw_map does (cfg.hgt on and
+        # not png_only), like every other map type.
         status_update("Saving bias map")
 
     status_update("Creating bias map")
-    # add_hgt runs inside create_map, just before its one save.
-    plot_data = create_map(merged_df, value, jenis, color, levels, info, decorate=add_hgt)
+    # before_save runs inside draw_map, just before its one save.
+    plot_data = draw_map(merged_df, value, jenis, color, levels, info, decorate=before_save)
     fig = plot_data['fig']
     plt.close(fig)
     return plot_data
