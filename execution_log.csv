@@ -1510,3 +1510,4 @@ timestamp,jenis_peta,tipe_peta,skala_peta,wilayah,year,month,dasarian,year_ver,m
 2026-12-16T11:15:54.554005,Analisis,SPI,Bulanan,Papua Barat Daya,2026,11,,2026,11,,False,True,peta_20261216_111553_SPI_2026.11.png,10.84
 2026-12-16T11:19:47.277317,Analisis,SPI,Bulanan,Papua Barat Daya,2026,11,,2026,11,,False,True,peta_20261216_111946_SPI_2026.11.png,9.78
 2026-12-16T11:20:34.706908,Analisis,SPI,Bulanan,Papua Barat,2026,11,,2026,11,,False,True,peta_20261216_112034_SPI_2026.11.png,14.39
+2026-12-17T05:22:10.003720,Analisis,Sifat Hujan,Dasarian,Papua Barat Daya,2026,12,1,2026,12,1,True,False,plot_20261217_052204_ASHdas_2026.12.png,12.75
