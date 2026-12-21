@@ -1524,3 +1524,4 @@ timestamp,jenis_peta,tipe_peta,skala_peta,wilayah,year,month,dasarian,year_ver,m
 2026-12-21T01:48:33.628739,Analisis,Sifat Hujan,Bulanan,Papua Barat,2026,11,2,2026,12,2,False,False,peta_20261221_014833_ASH_2026.11.png,9.37
 2026-12-21T01:50:56.892722,Analisis,Sifat Hujan,Bulanan,Papua Barat Daya,2026,11,2,2026,12,2,False,False,peta_20261221_015056_ASH_2026.11.png,11.32
 2026-12-21T01:54:23.489029,Analisis,Curah Hujan,Bulanan,Papua Barat Daya,2026,11,2,2026,12,2,False,False,peta_20261221_015423_ACH_2026.11.png,8.79
+2026-12-21T01:56:15.255707,Analisis,Curah Hujan,Bulanan,Papua Barat,2026,11,2,2026,12,2,False,False,peta_20261221_015614_ACH_2026.11.png,10.64
