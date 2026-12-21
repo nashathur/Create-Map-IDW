@@ -1529,3 +1529,4 @@ timestamp,jenis_peta,tipe_peta,skala_peta,wilayah,year,month,dasarian,year_ver,m
 2026-12-21T12:03:55.997472,Probabilistik,Curah Hujan,Bulanan,Papua Barat,2027,11,2,2027,12,2,False,True,peta_20261221_120355_PCH_Prob_2027.11_ver_2027.12.png,65.24
 2026-12-21T12:10:12.133475,Probabilistik,Curah Hujan,Bulanan,Papua Barat,2027,12,2,2026,12,2,False,True,peta_20261221_121011_PCH_Prob_2027.12_ver_2026.12.png,63.06
 2026-12-21T12:12:38.458572,Probabilistik,Curah Hujan,Bulanan,Papua Barat,2027,11,2,2026,12,2,False,True,peta_20261221_121237_PCH_Prob_2027.11_ver_2026.12.png,64.17
+2026-12-21T12:15:21.491375,Probabilistik,Curah Hujan,Bulanan,Papua Barat,2027,10,2,2026,12,2,False,True,peta_20261221_121520_PCH_Prob_2027.10_ver_2026.12.png,62.54
