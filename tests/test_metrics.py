@@ -111,10 +111,10 @@ def _md(hss, pss):
 
 
 def test_narration_undefined_scores():
-    assert narasi.get_analysis(_md(0.0, None), use_llm=False).endswith(
+    assert narasi.get_analysis(_md(0.0, None)).endswith(
         "Akurasi keseluruhan (PC) mencapai 50.00%, HSS sebesar 0.00%, sedangkan PSS tidak "
         "dapat dihitung karena seluruh titik observasi berada dalam satu kategori.")
-    text = narasi.get_analysis(_md(None, None), use_llm=False)
+    text = narasi.get_analysis(_md(None, None))
     assert "HSS dan PSS tidak dapat dihitung" in text and 'nan' not in text
-    assert narasi.get_analysis(_md(0.1, 0.2), use_llm=False).endswith(
+    assert narasi.get_analysis(_md(0.1, 0.2)).endswith(
         "HSS sebesar 10.00%, dan PSS sebesar 20.00%.")

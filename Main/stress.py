@@ -259,7 +259,6 @@ def run_stress_test():
     from .utils import clear_data_cache
     from .map_creation import _export_csv
     from .template import overlay_image
-    from .logger import log_execution
     from .word import arrange_word
     from .processors import (
         get_pch, get_psh, get_ach, get_ash,

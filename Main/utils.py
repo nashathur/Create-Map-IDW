@@ -5,14 +5,13 @@ Utility functions: data loading, categorization, metrics, helpers.
 
 import os
 import io
-from io import BytesIO
+import re
 
 import numpy as np
 import pandas as pd
-import geopandas as gpd
 from PIL import Image
 
-from .config import cfg, CACHE_DIR
+from .config import cfg
 from .status import update as status_update
 
 
@@ -36,27 +35,15 @@ def load_image_to_memory(source):
         raise TypeError(f"Unsupported source type: {type(source)}")
 
 
-def get_cached_file(folder_id, filename):
-    filepath = os.path.join(CACHE_DIR, filename)
-    if not os.path.exists(filepath):
-        raise FileNotFoundError(f"Static file not found: {filename}")
-    with open(filepath, 'rb') as f:
-        return BytesIO(f.read())
-
-
 # =============================================================================
 # DATA LOADING
 # =============================================================================
 
-_df_prakiraan_cache = None
-_df_analisis_cache = None
+_data_cache = {}  # 'prakiraan' / 'analisis' -> DataFrame
 
 
 def clear_data_cache():
-    global _df_prakiraan_cache, _df_analisis_cache
-    _df_prakiraan_cache = None
-    _df_analisis_cache = None
-    
+    _data_cache.clear()
 
 
 _COLUMN_VARIANTS = {
@@ -95,207 +82,78 @@ def pick_column(df, kolom, *fallback):
     return next((c for c in fallback if c in df.columns), None)
 
 
-def load_prakiraan(copy=False):
-    global _df_prakiraan_cache
+def csv_format(filepath):
+    """{'sep', 'decimal'} of a CSV file, for pd.read_csv.
 
-    if _df_prakiraan_cache is not None:
-        status_update("Using cached prakiraan data")
-        return _df_prakiraan_cache.copy() if copy else _df_prakiraan_cache
+    Excel with Indonesian settings saves ';' between columns and ',' as the decimal mark.
+    """
+    with open(filepath, encoding='utf-8-sig', errors='replace') as stream:
+        header = re.sub(r'"[^"]*"', '', stream.readline())  # marks inside quotes don't count
+        rows = stream.read()
+    sep = max((',', ';', '\t', '|'), key=header.count)  # a tie, e.g. one column, gives ','
+    decimal = '.'
+    if sep != ',':
+        # Whole cells such as 131,25 against 131.25, over the full file: values can be
+        # whole numbers for many rows, and a text column can hold a stray '1,2'.
+        cell = r'(?:^|(?<=%s))[ "]*-?\d+%s\d+[ "]*(?=%s|$)'
+        mark = re.escape(sep)
+        commas = len(re.findall(cell % (mark, ',', mark), rows, re.MULTILINE))
+        dots = len(re.findall(cell % (mark, r'\.', mark), rows, re.MULTILINE))
+        if commas > dots:
+            decimal = ','
+    return {'sep': sep, 'decimal': decimal}
 
-    if cfg.file_prakiraan is None:
-        raise ValueError("cfg.file_prakiraan not set. Set it to the uploaded file path.")
 
-    filepath = cfg.file_prakiraan
+def _load_grid_file(role, copy):
+    """The uploaded file of cfg.file_<role> with standard column names, read once per run."""
+    if role in _data_cache:
+        status_update(f"Using cached {role} data")
+        return _data_cache[role].copy() if copy else _data_cache[role]
+
+    filepath = getattr(cfg, f'file_{role}')
+    if filepath is None:
+        raise ValueError(f"cfg.file_{role} not set. Set it to the uploaded file path.")
+
     if not os.path.isfile(filepath):
         raise FileNotFoundError(
             f"File tidak ditemukan: {filepath}. "
             f"Pastikan path file sudah benar dan file sudah diupload."
         )
 
-    status_update(f"Loading prakiraan file: {filepath}")
+    status_update(f"Loading {role} file: {filepath}")
     ext = os.path.splitext(filepath)[1].lower()
     if ext == '.csv':
-        df_prakiraan = pd.read_csv(filepath)
+        df = pd.read_csv(filepath, **csv_format(filepath))
     elif ext in ('.xlsx', '.xls'):
-        df_prakiraan = pd.read_excel(filepath)
+        df = pd.read_excel(filepath)
     else:
         raise FileNotFoundError(f"Format file tidak didukung: {filepath}. Gunakan file .csv, .xlsx, atau .xls.")
 
-    col_map = {col: standard_column(col) for col in df_prakiraan.columns
+    col_map = {col: standard_column(col) for col in df.columns
                if standard_column(col) != col}
     if col_map:
-        df_prakiraan = df_prakiraan.rename(columns=col_map)
-    missing = [c for c in ('LON', 'LAT') if c not in df_prakiraan.columns]
+        df = df.rename(columns=col_map)
+    missing = [c for c in ('LON', 'LAT') if c not in df.columns]
     if missing:
         raise ValueError(
             f"Kolom {', '.join(missing)} tidak ditemukan pada file {filepath}. "
-            f"Kolom yang tersedia: {list(df_prakiraan.columns)}. "
+            f"Kolom yang tersedia: {list(df.columns)}. "
             f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
         )
 
-    df_prakiraan[['LON', 'LAT']] = df_prakiraan[['LON', 'LAT']].round(2)
+    df[['LON', 'LAT']] = df[['LON', 'LAT']].round(2)
     status_update(f"File {filepath} loaded successfully")
 
-    _df_prakiraan_cache = df_prakiraan
-    return df_prakiraan.copy() if copy else df_prakiraan
+    _data_cache[role] = df
+    return df.copy() if copy else df
+
+
+def load_prakiraan(copy=False):
+    return _load_grid_file('prakiraan', copy)
 
 
 def load_analisis(copy=False):
-    global _df_analisis_cache
-
-    if _df_analisis_cache is not None:
-        status_update("Using cached analisis data")
-        return _df_analisis_cache.copy() if copy else _df_analisis_cache
-
-    if cfg.file_analisis is None:
-        raise ValueError("cfg.file_analisis not set. Set it to the uploaded file path.")
-
-    filepath = cfg.file_analisis
-    if not os.path.isfile(filepath):
-        raise FileNotFoundError(
-            f"File tidak ditemukan: {filepath}. "
-            f"Pastikan path file sudah benar dan file sudah diupload."
-        )
-
-    status_update(f"Loading analisis file: {filepath}")
-    ext = os.path.splitext(filepath)[1].lower()
-    if ext == '.csv':
-        df_analisis = pd.read_csv(filepath)
-    elif ext in ('.xlsx', '.xls'):
-        df_analisis = pd.read_excel(filepath)
-    else:
-        raise FileNotFoundError(f"Format file tidak didukung: {filepath}. Gunakan file .csv, .xlsx, atau .xls.")
-
-    col_map = {col: standard_column(col) for col in df_analisis.columns
-               if standard_column(col) != col}
-    if col_map:
-        df_analisis = df_analisis.rename(columns=col_map)
-    missing = [c for c in ('LON', 'LAT') if c not in df_analisis.columns]
-    if missing:
-        raise ValueError(
-            f"Kolom {', '.join(missing)} tidak ditemukan pada file {filepath}. "
-            f"Kolom yang tersedia: {list(df_analisis.columns)}. "
-            f"Pastikan file memiliki kolom LON/BUJUR/LONGITUDE dan LAT/LINTANG/LATITUDE."
-        )
-
-    df_analisis[['LON', 'LAT']] = df_analisis[['LON', 'LAT']].round(2)
-    status_update(f"File {filepath} loaded successfully")
-
-    _df_analisis_cache = df_analisis
-    return df_analisis.copy() if copy else df_analisis
-
-
-# =============================================================================
-# CATEGORIZATION
-# =============================================================================
-
-def categorize_ch(value):
-    fallback_strategy = 'lowest'
-    ranges = {
-        1: (0, 100),
-        2: (101, 300),
-        3: (301, 500),
-        4: (501, float('inf'))
-    }
-
-    if pd.isna(value) or value is None:
-        if fallback_strategy == 'lowest':
-            return 1
-        elif fallback_strategy == 'highest':
-            return 4
-        elif fallback_strategy == 'middle':
-            return 2
-        elif fallback_strategy == 'zero_as_lowest':
-            return 1
-
-    try:
-        if np.isnan(value):
-            if fallback_strategy == 'lowest':
-                return 1
-            elif fallback_strategy == 'highest':
-                return 4
-            elif fallback_strategy == 'middle':
-                return 2
-            elif fallback_strategy == 'zero_as_lowest':
-                return 1
-    except (TypeError, ValueError):
-        pass
-
-    if not isinstance(value, (int, float, np.integer, np.floating)):
-        if fallback_strategy == 'lowest':
-            return 1
-        elif fallback_strategy == 'highest':
-            return 4
-        elif fallback_strategy == 'middle':
-            return 2
-        elif fallback_strategy == 'zero_as_lowest':
-            return 1
-
-    if value < 0:
-        return 1
-
-    for category, (min_val, max_val) in ranges.items():
-        if min_val <= value <= max_val:
-            return category
-
-    return 4
-
-
-def categorize_index(value):
-    fallback_strategy = 'lowest'
-    ranges = {
-        1: (0, 20),
-        2: (21, 50),
-        3: (51, 100),
-        4: (101, 150),
-        5: (151, 200),
-        6: (201, 300),
-        7: (301, 400),
-        8: (401, 500),
-        9: (501, float('inf'))
-    }
-
-    if pd.isna(value) or value is None:
-        if fallback_strategy == 'lowest':
-            return 1
-        elif fallback_strategy == 'highest':
-            return 9
-        elif fallback_strategy == 'middle':
-            return 5
-        elif fallback_strategy == 'zero_as_lowest':
-            return 1
-
-    try:
-        if np.isnan(value):
-            if fallback_strategy == 'lowest':
-                return 1
-            elif fallback_strategy == 'highest':
-                return 9
-            elif fallback_strategy == 'middle':
-                return 5
-            elif fallback_strategy == 'zero_as_lowest':
-                return 1
-    except (TypeError, ValueError):
-        pass
-
-    if not isinstance(value, (int, float, np.integer, np.floating)):
-        if fallback_strategy == 'lowest':
-            return 1
-        elif fallback_strategy == 'highest':
-            return 9
-        elif fallback_strategy == 'middle':
-            return 5
-        elif fallback_strategy == 'zero_as_lowest':
-            return 1
-
-    if value < 0:
-        return 1
-
-    for category, (min_val, max_val) in ranges.items():
-        if min_val <= value <= max_val:
-            return category
-
-    return 9
+    return _load_grid_file('analisis', copy)
 
 
 # =============================================================================

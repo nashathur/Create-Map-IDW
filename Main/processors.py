@@ -5,7 +5,6 @@ Map processing functions for different map types.
 
 import os
 
-import numpy as np
 import pandas as pd
 import geopandas as gpd
 import matplotlib.pyplot as plt
@@ -15,7 +14,7 @@ from .config import cfg
 from .static import get_basemap, clip_points_to_region, region_request, packaged_asset
 from .utils import (
     load_prakiraan, load_analisis,
-    arrange_table, calculate_metrics, pick_column, standard_column
+    arrange_table, calculate_metrics, csv_format, pick_column, standard_column
 )
 from .map_creation import draw_map, draw_scatter_map
 from .status import update as status_update
@@ -25,6 +24,19 @@ def _info():
     """The period and region tuple every draw_map / draw_scatter_map call takes, from cfg."""
     return (cfg.year, cfg.month, cfg.dasarian, cfg.year_ver, cfg.month_ver, cfg.dasarian_ver,
             region_request())
+
+
+# =============================================================================
+# RAIN COLOURS (shared by the forecast, analysis and normal maps)
+# =============================================================================
+
+# The exact legend colours of template_ch_bulanan.png and template_ch_das.png.
+CH_COLORS = ['#340a00', '#8e2800', '#dc6200', '#efa800', '#ebe100', '#e0fd7c', '#8ad58b', '#369135', '#00460c']
+CH_LEVELS_BULANAN = [0, 20, 50, 100, 150, 200, 300, 400, 500, 1000]
+CH_LEVELS_DASARIAN = [0, 10, 20, 50, 75, 100, 150, 200, 300, 1000]
+
+SH_COLORS = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
+SH_LEVELS = [0, 30, 50, 85, 115, 150, 200, 500]
 
 
 # =============================================================================
@@ -45,7 +57,7 @@ def load_hth():
     status_update(f"Loading HTH file: {filepath}")
     ext = os.path.splitext(filepath)[1].lower()
     if ext == '.csv':
-        df = pd.read_csv(filepath, sep=None, engine='python')   # HTH exports often use ';'
+        df = pd.read_csv(filepath, engine='python', **csv_format(filepath))   # HTH exports often use ';'
     elif ext in ('.xlsx', '.xls'):
         df = pd.read_excel(filepath)
     else:
@@ -90,12 +102,8 @@ def load_hth():
 def get_pch():
     status_update("Processing PCH")
     df_pch = load_prakiraan()
-    if cfg.skala == 'Bulanan':
-        levels = [0, 20, 50, 100, 150, 200, 300, 400, 500, 1000]
-        color = ['#340900', '#8E2800', '#DC6200', '#EFA800', '#eae100', '#e0fe7c', '#8bd48b', '#369134', '#00450c']
-    else:
-        levels = [0, 10, 20, 50, 75, 100, 150, 200, 300, 1000]
-        color = ['#340900', '#8E2800', '#DC6200', '#EFA800', '#eae100', '#e0fe7c', '#8bd48b', '#369134', '#00450c']
+    color = CH_COLORS
+    levels = CH_LEVELS_BULANAN if cfg.skala == 'Bulanan' else CH_LEVELS_DASARIAN
     
     info = _info()
     
@@ -128,9 +136,9 @@ def get_pch():
 
 def get_psh():
     status_update("Processing PSH")
-    levels = [0, 30, 50, 85, 115, 150, 200, 500]
+    levels = SH_LEVELS
     df_psh = load_prakiraan()
-    color = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
+    color = SH_COLORS
     info = _info()
     
     if cfg.skala == 'Bulanan':
@@ -165,12 +173,8 @@ def get_psh():
 def get_ach():
     status_update("Processing ACH")
     df_ach = load_analisis()
-    if cfg.skala == 'Bulanan':
-        levels = [0, 20, 50, 100, 150, 200, 300, 400, 500, 1000]
-        color = ['#340900', '#8E2800', '#DC6200', '#EFA800', '#eae100', '#e0fe7c', '#8bd48b', '#369134', '#00450c']
-    else:
-        levels = [0, 10, 20, 50, 75, 100, 150, 200, 300, 1000]
-        color = ['#340900', '#8E2800', '#DC6200', '#EFA800', '#eae100', '#e0fe7c', '#8bd48b', '#369134', '#00450c']
+    color = CH_COLORS
+    levels = CH_LEVELS_BULANAN if cfg.skala == 'Bulanan' else CH_LEVELS_DASARIAN
 
     value = pick_column(df_ach, cfg.kolom, 'CH')
     if value is None:
@@ -196,8 +200,8 @@ def get_ash():
     status_update("Processing ASH")
     info = _info()
     df_ash = load_analisis()
-    levels = [0, 30, 50, 85, 115, 150, 200, 500]
-    color = ['#4a1600', '#a85b00', '#f3c40f', '#ffff00', '#8bb700', '#238129', '#00460e']
+    levels = SH_LEVELS
+    color = SH_COLORS
 
     value = pick_column(df_ash, cfg.kolom, 'SH%')
     if value is None:
@@ -285,23 +289,27 @@ def get_pch_prob():
     else:
         jenis = 'PCH_Prob_das'
 
+    # On the template each map shrinks to 854 x 777 px; 100 dpi (about 2200 px) looks the
+    # same there as 200 and takes half the time. PNG-only maps keep the full resolution.
+    dpi = 200 if cfg.png_only else 100
+
     status_update("Processing PCH Prob b50")
-    result_b50 = draw_map(df_prob, 'b50', jenis, color, levels, info)
+    result_b50 = draw_map(df_prob, 'b50', jenis, color, levels, info, dpi=dpi)
 
     status_update("Processing PCH Prob b100")
-    result_b100 = draw_map(df_prob, 'b100', jenis, color, levels, info)
+    result_b100 = draw_map(df_prob, 'b100', jenis, color, levels, info, dpi=dpi)
 
     status_update("Processing PCH Prob b150")
-    result_b150 = draw_map(df_prob, 'b150', jenis, color, levels, info)
+    result_b150 = draw_map(df_prob, 'b150', jenis, color, levels, info, dpi=dpi)
 
     status_update("Processing PCH Prob a50")
-    result_a50 = draw_map(df_prob, 'a50', jenis, color, levels, info)
+    result_a50 = draw_map(df_prob, 'a50', jenis, color, levels, info, dpi=dpi)
 
     status_update("Processing PCH Prob a100")
-    result_a100 = draw_map(df_prob, 'a100', jenis, color, levels, info)
+    result_a100 = draw_map(df_prob, 'a100', jenis, color, levels, info, dpi=dpi)
 
     status_update("Processing PCH Prob a150")
-    result_a150 = draw_map(df_prob, 'a150', jenis, color, levels, info)
+    result_a150 = draw_map(df_prob, 'a150', jenis, color, levels, info, dpi=dpi)
 
     status_update("Processing PCH Prob done")
     plot_data = {
@@ -459,8 +467,8 @@ def get_normal():
         df_normal = pd.read_excel(normal_path)
     df_normal[['LON', 'LAT']] = df_normal[['LON', 'LAT']].round(2)
     df_normal = df_normal.drop(columns=['PROVINSI', 'KABUPATEN'], errors='ignore')
-    levels = [0, 20, 50, 100, 150, 200, 300, 400, 500, 1000]
-    color = ['#340A00', '#8E2800', '#DC6200', '#EFA800', '#EBE100', '#E0FD68', '#8AD58B', '#369135', '#00460C']
+    levels = CH_LEVELS_BULANAN
+    color = CH_COLORS
     value = cfg.month
     jenis = 'NORMAL'
     status_update("Creating normal map")

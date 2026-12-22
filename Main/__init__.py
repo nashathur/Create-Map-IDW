@@ -35,7 +35,7 @@ _LAZY_MAP = {
     'overlay_image':              ('.template', 'overlay_image'),
     'get_analysis':               ('.narasi', 'get_analysis'),
     'get_full_narration':         ('.narasi', 'get_full_narration'),
-    'get_visual_interpretation':  ('.narasi', 'get_visual_interpretation'),
+    'get_visual_interpretation':  ('.unused', 'get_visual_interpretation'),
     'build_table_data':           ('.narasi', 'build_table_data'),
     'arrange_word':               ('.word', 'arrange_word'),
     'log_execution':              ('.logger', 'log_execution'),

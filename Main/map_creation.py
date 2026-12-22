@@ -22,7 +22,6 @@ import xarray as xr
 import rasterio.plot
 import rasterio.windows
 from rasterio.features import geometry_mask
-from scipy.ndimage import gaussian_filter
 import matplotlib
 try:  # private rioxarray helper used by clip_raster_to_region; absent in some versions
     from rioxarray._spatial_utils import _add_attrs_proj
@@ -315,7 +314,7 @@ def _finalize_map(fig, ax, ctx, levels, province_counts=None, kabupaten_counts=N
         'jenis': ctx['jenis'], 'year': ctx['year'], 'month': ctx['month'],
         'dasarian': ctx['dasarian'], 'dasarian_ver': ctx['dasarian_ver'],
         'month_ver': ctx['month_ver'], 'year_ver': ctx['year_ver'],
-        'value': ctx['value'], 'levels': levels,
+        'value': ctx['value'], 'levels': list(levels),
         'province_data': province_counts, 'kabupaten_data': kabupaten_counts,
         'image': img, 'file_name': ctx['file_name'],
         'nama_wilayah': ctx['nama_wilayah'],
@@ -686,7 +685,6 @@ def draw_scatter_map(df, value, jenis, colors, info):
 def _export_csv(plot_data):
     """Export station-level data from plot_data as CSV and auto-download in Colab."""
     import os
-    import pandas as pd
 
     joined_gdf = plot_data.get('joined_gdf')
     if joined_gdf is None or len(joined_gdf) == 0:
