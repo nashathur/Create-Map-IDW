@@ -1576,3 +1576,4 @@ timestamp,jenis_peta,tipe_peta,skala_peta,wilayah,year,month,dasarian,year_ver,m
 2026-12-22T03:47:41.553003,Prakiraan,Curah Hujan,Bulanan,"kabupaten: Manokwari, Manokwari Selatan",2027,1,,2026,12,2,False,True,peta_20261222_034741_PCH_2027.01_ver_2026.12.png,5.24
 2026-12-22T03:54:17.167898,Prakiraan,Curah Hujan,Bulanan,"kabupaten: Manokwari, Manokwari Selatan",2027,1,,2026,12,2,False,True,peta_20261222_035416_PCH_2027.01_ver_2026.12.png,6.53
 2026-12-22T04:19:44.353153,Analisis,Curah Hujan,Dasarian,"provinsi: Papua Barat, Papua Barat Daya",2027,1,3,2027,1,3,True,False,plot_20261222_041933_ACHdas_2027.01.png,24.35
+2026-12-22T04:21:31.015694,Analisis,Sifat Hujan,Dasarian,"provinsi: Papua Barat, Papua Barat Daya",2027,1,3,2027,1,3,True,False,plot_20261222_042121_ASHdas_2027.01.png,10.67
