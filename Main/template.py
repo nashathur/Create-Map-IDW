@@ -10,7 +10,6 @@ from datetime import datetime
 from functools import lru_cache
 from importlib.resources import files
 
-import numpy as np
 import matplotlib.pyplot as plt
 from PIL import Image, ImageDraw, ImageFont
 

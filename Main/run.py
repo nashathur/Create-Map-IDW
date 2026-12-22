@@ -258,11 +258,8 @@ class MissingOutputs(Exception):
                          ", ".join(f"{kind} {label}" for kind, label, _ in missing))
 
 
-def expected_outputs(entry):
-    """Return requested output labels as ``kind[:label]`` strings."""
-    if not isinstance(entry, dict) or entry.get('code') not in MAPS_ALL:
-        code = entry.get('code') if isinstance(entry, dict) else None
-        raise ValueError(f"Unknown map code: {code!r}")
+def _map_options(entry):
+    """The entry's opsi over the defaults; ValueError for an unknown key or a bad combination."""
     options = dict(entry.get('opsi') or {})
     allowed = {'png', 'laut', 'word', 'csv', 'verif_mode', 'stasiun'}
     unknown = sorted(set(options) - allowed)
@@ -278,6 +275,15 @@ def expected_outputs(entry):
         raise ValueError("opsi.word cannot be combined with opsi.png")
     if options['word'] and entry.get('code') == 'BIAS':
         raise ValueError("opsi.word is not supported for BIAS")
+    return options
+
+
+def expected_outputs(entry):
+    """Return requested output labels as ``kind[:label]`` strings."""
+    if not isinstance(entry, dict) or entry.get('code') not in MAPS_ALL:
+        code = entry.get('code') if isinstance(entry, dict) else None
+        raise ValueError(f"Unknown map code: {code!r}")
+    options = _map_options(entry)
     prob = entry['code'] == 'PROB'
     # A templated Probabilistik run makes one combined PNG; PNG-only makes six.
     if prob and options['png']:
@@ -324,21 +330,7 @@ def run_entry(entry, paths, provinsi, kabupaten, out_dir, taken=()):
         kabupaten = [str(name).strip() for name in kabupaten if name is not None and str(name).strip()]
     if not provinsi and not kabupaten:
         raise ValueError("at least one province or kabupaten is required")
-    options = dict(entry.get('opsi') or {})
-    allowed = {'png', 'laut', 'word', 'csv', 'verif_mode', 'stasiun'}
-    unknown = sorted(set(options) - allowed)
-    if unknown:
-        raise ValueError(f"Unknown opsi key: {unknown[0]}")
-    result = {'png': False, 'laut': True, 'word': False, 'csv': False,
-              'verif_mode': 'kuantitatif', 'stasiun': _DEFAULT_STASIUN}
-    result.update(options)
-    options = result
-    if options['verif_mode'] not in ('kuantitatif', 'kualitatif'):
-        raise ValueError("opsi.verif_mode must be 'kuantitatif' or 'kualitatif'")
-    if options['word'] and options['png']:
-        raise ValueError("opsi.word cannot be combined with opsi.png")
-    if options['word'] and entry.get('code') == 'BIAS':
-        raise ValueError("opsi.word is not supported for BIAS")
+    options = _map_options(entry)
     expected = expected_outputs(entry)
     taken = set(taken)
     peta, tipe = MAPS_ALL[entry['code']]

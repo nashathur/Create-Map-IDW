@@ -9,8 +9,9 @@ import os
 import base64
 import requests
 from datetime import datetime
-from .status import update as status_update
+from .status import update as status_update, end_line as end_status_line
 
+TIMEOUT = 10  # seconds to connect, and between bytes received
 REPO = "nashathur/Create-Map-IDW"
 FILE_PATH = "execution_log.csv"
 BRANCH = "main"
@@ -95,34 +96,48 @@ def log_execution(cfg, output_filename, duration):
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=FIELDNAMES)
 
-    # try to fetch existing file
-    sha = None
-    resp = requests.get(API_URL, headers=headers, params={"ref": BRANCH})
+    # The map is already made when this runs: a failed log only warns, never stops the run.
+    try:
+        # try to fetch existing file
+        sha = None
+        resp = requests.get(API_URL, headers=headers, params={"ref": BRANCH}, timeout=TIMEOUT)
 
-    if resp.status_code == 200:
-        # file exists — decode existing content, append
-        file_data = resp.json()
-        sha = file_data["sha"]
-        existing = base64.b64decode(file_data["content"]).decode("utf-8")
-        buf.write(existing)
-        if not existing.endswith("\n"):
-            buf.write("\n")
-        writer.writerow(row)
-    else:
-        # file doesn't exist — write header + first row
-        writer.writeheader()
-        writer.writerow(row)
+        if resp.status_code == 200:
+            # file exists — decode existing content, append
+            file_data = resp.json()
+            sha = file_data["sha"]
+            existing = base64.b64decode(file_data["content"]).decode("utf-8")
+            if not existing.strip():
+                # GitHub leaves the content out above 1 MB; saving would erase the history.
+                raise ValueError(f"{FILE_PATH} came back without content")
+            buf.write(existing)
+            if not existing.endswith("\n"):
+                buf.write("\n")
+            writer.writerow(row)
+        elif resp.status_code == 404:
+            # file doesn't exist — write header + first row
+            writer.writeheader()
+            writer.writerow(row)
+        else:
+            raise ValueError(f"reading {FILE_PATH} returned HTTP {resp.status_code}")
 
-    # commit
-    new_content = base64.b64encode(buf.getvalue().encode("utf-8")).decode("utf-8")
-    payload = {
-        "message": f"log: {cfg.peta} - {cfg.tipe} - {cfg.skala} ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
-        "content": new_content,
-        "branch": BRANCH,
-    }
-    if sha:
-        payload["sha"] = sha
+        # commit
+        new_content = base64.b64encode(buf.getvalue().encode("utf-8")).decode("utf-8")
+        payload = {
+            "message": f"log: {cfg.peta} - {cfg.tipe} - {cfg.skala} ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
+            "content": new_content,
+            "branch": BRANCH,
+        }
+        if sha:
+            payload["sha"] = sha
 
-    put_resp = requests.put(API_URL, headers=headers, json=payload)
-    if put_resp.status_code in (200, 201):
-        status_update(f"Log saved.")
+        put_resp = requests.put(API_URL, headers=headers, json=payload, timeout=TIMEOUT)
+        if put_resp.status_code not in (200, 201):
+            raise ValueError(f"saving {FILE_PATH} returned HTTP {put_resp.status_code}")
+        status_update("Log saved.")
+    except Exception as exc:
+        # Only our own messages are shown: a requests error can quote the token header.
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        end_status_line()
+        print(f"WARN create_map LOG_SKIPPED: run not logged ({reason}) | "
+              "fix: none needed; the map is not affected")

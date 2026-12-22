@@ -1,4 +1,4 @@
-"""Narration, table and Word helpers. Gemini is never called."""
+"""Narration, table and Word helpers."""
 
 import contextlib
 
@@ -116,7 +116,7 @@ def test_group_kabupaten_rules():
 
 def test_template_narration_exact_and_consistent_with_table():
     md = _map_data()
-    text = narasi.get_analysis(md, use_llm=False)
+    text = narasi.get_analysis(md)
     assert text.startswith(
         "Prakiraan Curah Hujan Dasarian III Februari 2026 (21 - 28 Februari 2026) "
         "di Provinsi Papua Barat dan Papua Barat Daya umumnya didominasi curah hujan "
@@ -135,53 +135,17 @@ def test_template_narration_exact_and_consistent_with_table():
 def test_different_province_dominants_still_name_kabupaten():
     md = _map_data()
     md['province_data']['PAPUA BARAT'] = _counts(Rendah=0, Menengah=3, Tinggi=7, **{'Sangat Tinggi': 0})
-    text = narasi.get_analysis(md, use_llm=False)
+    text = narasi.get_analysis(md)
     assert "sementara Provinsi Papua Barat Daya didominasi" in text
     assert "Tinggi (150-300 mm/das) diprakirakan terjadi di Kab. Manokwari" in text
     assert "Menengah (50-150 mm/das) diprakirakan terjadi di Kab. Manokwari, Maybrat, dan Sorong" in text
 
 
-class _FakeClient:
-    def __init__(self, text):
-        resp = type('R', (), {'text': text})()
-        self.models = type('M', (), {'generate_content': lambda _s, **kw: resp})()
-
-
-@pytest.mark.parametrize('llm_text, expect_llm', [
-    ("**Curah hujan Tinggi (150-300 mm/das) diprakirakan terjadi di Kab. Manokwari, "
-     "sedangkan Rendah (0-50 mm/das) di Kab. Sorong.**", True),
-    ("Curah hujan Tinggi diprakirakan terjadi di Kab. Manokwari.", False),   # drops Sorong
-    ("Tinggi 40% di Manokwari dan Sorong.", False),                          # percentage
-    ("Manokwari dan Sorong.", False),                                        # no categories
-    (None, False),
-])
-def test_llm_output_checked(monkeypatch, llm_text, expect_llm):
-    monkeypatch.setattr(narasi, '_gemini_client', lambda: (None, None, _FakeClient(llm_text)))
-    text = narasi.get_analysis(_map_data())
-    if expect_llm:
-        assert "sedangkan Rendah (0-50 mm/das) di Kab. Sorong." in text
-        assert '*' not in text
-    else:
-        assert "Rendah (0-50 mm/das) diprakirakan terjadi di Kab. Sorong" in text
-
-
-def test_percent_inside_category_range_is_allowed(monkeypatch):
-    monkeypatch.setattr(narasi, 'category_scheme',
-                        lambda *args: ('custom', [('Atas Normal', '>115%', True)]))
-    monkeypatch.setattr(narasi, '_gemini_client',
-                        lambda: (None, None, _FakeClient(
-                            "Sifat hujan Atas Normal (>115%) tercatat di Kab. Manokwari.")))
-    md = {
-        'peta': 'Prakiraan', 'tipe': 'Sifat Hujan', 'skala': 'Bulanan',
-        'year': 2026, 'month': 9, 'nama_wilayah': 'Provinsi PAPUA BARAT',
-        'province_data': {'PAPUA BARAT': _counts(**{'Atas Normal': 1})},
-        'kabupaten_data': {'MANOKWARI': _counts(**{'Atas Normal': 1})},
-    }
-    assert "Atas Normal (>115%) tercatat di Kab. Manokwari." in narasi.get_analysis(md)
-
-    monkeypatch.setattr(narasi, '_gemini_client',
-                        lambda: (None, None, _FakeClient("Atas Normal 40% di Kab. Manokwari.")))
-    assert "Atas Normal (>115%) diprakirakan terjadi di Kab. Manokwari" in narasi.get_analysis(md)
+def test_sorong_and_sorong_selatan_are_both_named():
+    # The retired Gemini check took 'Sorong Selatan' for 'Sorong'.
+    md = _map_data()
+    md['kabupaten_data']['SORONG SELATAN'] = md['kabupaten_data']['SORONG']
+    assert "Rendah (0-50 mm/das) diprakirakan terjadi di Kab. Sorong dan Sorong Selatan" in narasi.get_analysis(md)
 
 
 def test_verifikasi_metrics_and_kabupaten_level():
@@ -193,7 +157,7 @@ def test_verifikasi_metrics_and_kabupaten_level():
         'kabupaten_data': {'SORONG': _counts(**{'Tidak Sesuai': 3, 'Sesuai': 1})},
         'accuracy': 0.25, 'hss': 0.012, 'pss': 0.12,
     }
-    text = narasi.get_analysis(md, use_llm=False)
+    text = narasi.get_analysis(md)
     assert "di Kabupaten Sorong didominasi kategori Tidak Sesuai sebesar 75.0%." in text
     assert text.endswith("Akurasi keseluruhan (PC) mencapai 25.00%, HSS sebesar 1.20%, dan PSS sebesar 12.00%.")
     assert narasi.build_table_data(md) is None

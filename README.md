@@ -1,6 +1,6 @@
 # Create-Map-IDW
 
-**Buat peta iklim BMKG siap terbit melalui Google Colab, tanpa perlu mahir pemrograman.** Upload file prakiraan atau analisis, lalu pilih jenis peta. Peta akan dibuat menggunakan template resmi BMKG. Laporan Word juga bisa dibuat, lengkap dengan narasi AI dan tabel per kabupaten/kota.
+**Buat peta iklim BMKG siap terbit melalui Google Colab, tanpa perlu mahir pemrograman.** Upload file prakiraan atau analisis, lalu pilih jenis peta. Peta akan dibuat menggunakan template resmi BMKG. Laporan Word juga bisa dibuat, lengkap dengan narasi dan tabel per kabupaten/kota.
 
 Dibuat untuk Stasiun Klimatologi [BMKG](https://www.bmkg.go.id/) Papua Barat dan Papua Barat Daya. Peta bisa dibuat dari file untuk provinsi atau kabupaten/kota mana pun di Indonesia. Data normal bawaan periode 1991–2020 hanya mencakup Papua Barat dan Papua Barat Daya.
 
@@ -161,7 +161,7 @@ Untuk peta **Dasarian**, isi juga `cfg.dasarian` dengan 1, 2, atau 3. Pada peta 
 
 ## File yang perlu di-upload
 
-File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat bisa berupa `LON`/`BUJUR`/`LONGITUDE` dan `LAT`/`LINTANG`/`LATITUDE`. Data BMKG 0,05° dengan kolom `NOGRID, LON, LAT, ...` adalah input yang biasa digunakan. Grid diinterpolasi ke grid yang lebih rapat menggunakan *PCHIP* (*Piecewise Cubic Hermite Interpolating Polynomial*), lalu hasilnya dipotong mengikuti wilayah peta. Peta HTH tetap menampilkan setiap pos hujan sebagai titik.
+File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). CSV boleh memakai pemisah kolom `,` atau `;`. File dengan pemisah `;` juga boleh memakai koma desimal, seperti hasil simpan Excel dengan pengaturan Indonesia. Nama kolom koordinat bisa berupa `LON`/`BUJUR`/`LONGITUDE` dan `LAT`/`LINTANG`/`LATITUDE`. Data BMKG 0,05° dengan kolom `NOGRID, LON, LAT, ...` adalah input yang biasa digunakan. Grid diinterpolasi ke grid yang lebih rapat menggunakan *PCHIP* (*Piecewise Cubic Hermite Interpolating Polynomial*), lalu hasilnya dipotong mengikuti wilayah peta. Peta HTH tetap menampilkan setiap pos hujan sebagai titik.
 
 | Peta | File yang di-upload | Kolom nilai yang harus tersedia |
 |---|---|---|
@@ -173,7 +173,7 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 | Probabilistik | prakiraan | `b50, b100, b150, a50, a100, a150` (%) |
 | Verifikasi, Bias | prakiraan **dan** analisis, pada titik grid yang sama | prakiraan `CH` atau `VAL`; analisis `CH` (khusus curah hujan) |
 | Normal | tidak ada (data normal bawaan periode 1991–2020 untuk Papua Barat dan Papua Barat Daya) | |
-| HTH | daftar pos hujan | `INDEKS_HTH`, kode 0–6 (pemisah `;` atau `,`) |
+| HTH | daftar pos hujan | `INDEKS_HTH`, kode 0–6 |
 
 ## Jika terjadi masalah
 
@@ -186,7 +186,6 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 | `Nilai bulan tidak valid` / `Nilai dasarian tidak valid` | Bulan di luar 1–12 atau Dasarian di luar 1–3 | Perbaiki nilai `cfg.month` atau `cfg.dasarian` |
 | `Format file tidak didukung` | File bukan CSV atau Excel | Simpan ulang file dalam format `.csv` atau `.xlsx` |
 | Pembuatan peta pertama berlangsung lama | Package sedang mengunduh batas kabupaten yang diminta dan file wilayah tetangga abu-abu. Papua Barat dan Papua Barat Daya sekitar 22,4 MB; Raja Ampat sekitar 13,7 MB. Kedalaman laut menambah 4,5 MB | Tunggu sampai unduhan selesai. File tetangga abu-abu sendiri sekitar 8,1 MB dan hanya digambar, tidak dihitung |
-| Narasi laporan Word terasa kaku | Layanan AI Gemini mungkin sedang tidak tersedia sehingga program menggunakan narasi template | Jalankan kembali nanti jika ingin mencoba membuat narasi AI |
 
 ## Fitur
 
@@ -195,7 +194,7 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 - **Tampilan resmi**: peta menggunakan template BMKG dan menampilkan legenda, logo, tanggal versi, mata angin, skala, sumber data, serta nama stasiun di bawah logo. Peta Bias menjadi pengecualian: tampilannya polos dengan *colour bar*, tanpa template dan laporan Word.
 - **Warna kedalaman laut**: tampilkan arsiran batimetri/elevasi jika diperlukan. Peta Bias mengikuti pengaturan kedalaman seperti peta lainnya; tampilan Bias tetap polos dengan *colour bar*, tanpa template dan laporan Word.
 - **Nilai verifikasi**: Proportion Correct, Heidke Skill Score, dan Peirce Skill Score. Verifikasi tersedia dengan 9 kelas kuantitatif atau 4 kelas kualitatif.
-- **Laporan Word**: laporan memuat peta, narasi berbahasa Indonesia dari Google Gemini, serta tabel per provinsi yang menunjukkan kelas dominan di setiap kabupaten/kota. Program memeriksa agar narasi menyebut setiap kabupaten/kota dan kategorinya. Jika narasi AI tidak tersedia, program menggunakan narasi template. Laporan HTH memuat daftar pos hujan yang sudah tidak hujan (pos berstatus *Masih Ada Hujan* tidak dicantumkan), sedangkan laporan Probabilistik hanya memuat peta.
+- **Laporan Word**: laporan memuat peta, narasi berbahasa Indonesia, serta tabel per provinsi yang menunjukkan kelas dominan di setiap kabupaten/kota. Narasi disusun otomatis dari template dan jumlah titik grid, tanpa layanan AI, sehingga nama kabupaten/kota dan kategorinya sama dengan isi tabel. Laporan HTH memuat daftar pos hujan yang sudah tidak hujan (pos berstatus *Masih Ada Hujan* tidak dicantumkan), sedangkan laporan Probabilistik hanya memuat peta.
 - **Export CSV**: simpan titik grid di dalam wilayah beserta nilainya, provinsi, dan kabupaten/kota.
 - **Proses**: pada pengukuran manual di Colab baru (8 Desember 2026), enam peta dalam batch pertama perlu sekitar 166 detik dan batch kedua sekitar 143 detik. Setelah unduhan awal, satu peta raster perlu sekitar 13–15 detik dan peta probabilistik sekitar 74 detik. Waktu bergantung pada runtime.
 
@@ -205,7 +204,7 @@ File bisa berupa CSV atau Excel (`.csv`, `.xls`, `.xlsx`). Nama kolom koordinat 
 - **Peta SPI**: Standardized Precipitation Index untuk 1 bulan, dari file prakiraan atau analisis. Peta menggunakan palet BMKG dengan 7 kelas dan dilengkapi narasi laporan.
 - **Nama stasiun di template**: `cfg.nama_stasiun` mencetak nama kantor di bawah logo BMKG, dengan ukuran font yang menyesuaikan.
 - **Pembuatan peta lebih cepat**: program menggambar setiap peta sekali, bukan empat kali. Grid dan *clip mask* disimpan di cache, dan program hanya menggambar bagian raster kedalaman laut yang terlihat.
-- **Laporan Word ditingkatkan**: narasi dan tabel menggunakan definisi kelas yang sama. Tabel pos hujan HTH menggabungkan cell provinsi dan kabupaten yang berulang. Program memeriksa teks AI untuk memastikan setiap kabupaten dan kategori disebutkan sebelum teks digunakan.
+- **Laporan Word ditingkatkan**: narasi dan tabel menggunakan definisi kelas yang sama. Tabel pos hujan HTH menggabungkan cell provinsi dan kabupaten yang berulang.
 - **Bisa dijalankan di luar Colab**: lihat [Untuk pengguna lanjutan](#untuk-pengguna-lanjutan).
 - **Command line**: jalankan `create_map` langsung dari terminal atau cell Colab setelah instalasi.
 - **Pilihan wilayah**: `cfg.provinsi` dan `cfg.kabupaten` mencocokkan nama setelah pembersihan; keduanya dapat dipakai bersama sebagai gabungan wilayah.
@@ -298,7 +297,7 @@ map_data = execute('Prakiraan', 'Curah Hujan', 'Bulanan', 1)
 map_data['image'].save('prakiraan_ch.png')
 ```
 
-Data batas wilayah yang diminta dan file tetangga abu-abu disimpan di `~/.create_map_idw/static_data` (kecuali cache diarahkan ulang; jika folder itu tidak dapat ditulis, package memakai folder sementara). Papua Barat dan Papua Barat Daya beserta file abu-abunya sekitar 22,4 MB; Raja Ampat beserta file abu-abunya sekitar 13,7 MB. Raster kedalaman laut `hgt_v2.tif` berukuran 4,5 MB dan diunduh hanya jika kedalaman diaktifkan. Template, tabel normal, template Word, dan font sudah termasuk dalam package. Atur `CREATE_MAP_IDW_CACHE_DIR` untuk memilih folder cache lain. Atur `GEMINI_API_KEY` jika ingin menggunakan API key Gemini sendiri untuk membuat narasi.
+Data batas wilayah yang diminta dan file tetangga abu-abu disimpan di `~/.create_map_idw/static_data` (kecuali cache diarahkan ulang; jika folder itu tidak dapat ditulis, package memakai folder sementara). Papua Barat dan Papua Barat Daya beserta file abu-abunya sekitar 22,4 MB; Raja Ampat beserta file abu-abunya sekitar 13,7 MB. Raster kedalaman laut `hgt_v2.tif` berukuran 4,5 MB dan diunduh hanya jika kedalaman diaktifkan. Template, tabel normal, template Word, dan font sudah termasuk dalam package. Atur `CREATE_MAP_IDW_CACHE_DIR` untuk memilih folder cache lain.
 
 ### Development
 
@@ -307,6 +306,6 @@ pip install -e .[dev]
 python -m pytest tests
 ```
 
-Test mencakup interpolasi PCHIP yang dibandingkan dengan PCHIP SciPy (`RegularGridInterpolator` dengan `method="pchip"`), pemeriksaan nilai dalam rentang nilai grid di sekitarnya dan nilai terdekat untuk peta kategori, cache, penanganan versi library lama, nama file, label stasiun, serta narasi dan tabel Word dengan Gemini mock. Secara default, setiap proses yang berhasil menambahkan satu baris ke `execution_log.csv` di repository GitHub ini.
+Test mencakup interpolasi PCHIP yang dibandingkan dengan PCHIP SciPy (`RegularGridInterpolator` dengan `method="pchip"`), pemeriksaan nilai dalam rentang nilai grid di sekitarnya dan nilai terdekat untuk peta kategori, cache, penanganan versi library lama, nama file, label stasiun, serta narasi dan tabel Word. Secara default, setiap proses yang berhasil menambahkan satu baris ke `execution_log.csv` di repository GitHub ini.
 
-Dependencies: pandas, numpy, geopandas, matplotlib, scipy, rioxarray, thefuzz, Pillow, openpyxl, xlrd, pyarrow, docxtpl, docxcompose, python-docx, google-genai.
+Dependencies: pandas, numpy, geopandas, matplotlib, scipy, rioxarray, thefuzz, Pillow, openpyxl, xlrd, pyarrow, docxtpl, docxcompose, python-docx, requests.

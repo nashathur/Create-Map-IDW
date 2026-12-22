@@ -27,7 +27,7 @@ Create-Map-IDW/
 │   ├── config.py                  # Global cfg class + static file URLs
 │   ├── logger.py                  # GitHub API execution logging
 │   ├── map_creation.py            # Core map rendering (PCHIP raster, scatter)
-│   ├── narasi.py                  # AI-generated captions via Gemini API
+│   ├── narasi.py                  # Template narration and Word table data
 │   ├── processors.py              # Per-map-type data processors
 │   ├── static.py                  # Static file downloads and basemap caching
 │   ├── status.py                  # Status callback system (for Colab output)
@@ -35,7 +35,7 @@ Create-Map-IDW/
 │   ├── upload.py                  # Google Colab file upload handler
 │   ├── utils.py                   # Data loaders, metrics, helpers
 │   ├── word.py                    # Word document generation (.docx)
-│   └── unused.py                  # Archived/deprecated code
+│   └── unused.py                  # Archive of retired code (Gemini narration, old helpers)
 ├── Prakiraan.ipynb                # Colab notebook for staff: one cell of settings + create_map(...)
 ├── tools/                         # diffcheck (old vs new output), fixture and asset builders
 ├── execution_log.csv              # Auto-committed execution history log
@@ -54,7 +54,7 @@ Create-Map-IDW/
 | `config.py` | ~70 | Global `cfg` class, static file URLs, Gemini key |
 | `processors.py` | ~416 | Map-type-specific data prep (`get_pch`, `get_psh`, etc.) |
 | `map_creation.py` | ~549 | Core map rendering: PCHIP raster + scatter plot variants |
-| `narasi.py` | ~852 | Gemini API captions, percentage computations, retries |
+| `narasi.py` | ~330 | Template narration, percentages, Word table data |
 | `utils.py` | ~371 | Data loaders, categorization, metrics |
 | `template.py` | ~350 | PNG template overlay composition with PIL |
 | `word.py` | ~245 | Jinja2 Word doc rendering via `docxtpl` |
@@ -187,6 +187,8 @@ All input DataFrames must use these normalized column names after loading:
 | `INDEKS_HTH` | INDEKS HTH, INDEKS_HTH, INDEX_HTH | HTH index |
 | `SPI` | SPI, VALSPI, VAL_SPI, NILAI_SPI | Standardized Precipitation Index (continuous) |
 
+**CSV files:** `utils.csv_format()` finds the separator (`,` `;` tab `|`) and the decimal mark, so CSVs saved by Indonesian Excel (`;` with decimal commas) load.
+
 ### Data Categorization
 
 **Curah Hujan (4-level):**
@@ -198,7 +200,7 @@ All input DataFrames must use these normalized column names after loading:
 **Index (9-level, quantitative verification):**
 - 1: 0–20 | 2: 21–50 | 3: 51–100 | 4: 101–150 | 5: 151–200 | 6: 201–300 | 7: 301–400 | 8: 401–500 | 9: >500
 
-**Missing value fallback:** Always returns category `1` (lowest). Do not change this without updating `categorize_ch()` and `categorize_index()` in `utils.py`.
+**Missing value fallback:** Always returns category `1` (lowest). Do not change this without updating `categorize_ch_vec()` and `categorize_index_vec()` in `utils.py`.
 
 ---
 
@@ -303,22 +305,23 @@ Every `execute()` call appends a record to `execution_log.csv` via the GitHub AP
 - Feature flags (`hgt`, `export_csv`, `png_only`, `create_word`, `verif_mode`)
 - Output filename and execution duration (seconds)
 
+Logging never stops a run: any failure (offline, timeout, rate limit, a log above 1 MB whose content GitHub leaves out) prints one `WARN create_map LOG_SKIPPED` line.
+
 The GitHub token is XOR-obfuscated in `logger.py` with key `0x5A` and decoded at runtime using base64. **Do not replace or expose the raw token.**
 
-Similarly, the Gemini API key in `config.py` is decoded at import time from an obfuscated blob — it is assigned to `cfg.gemini_api_key` and should not be hardcoded elsewhere.
+Similarly, the Gemini API key in `config.py` is decoded at import time from an obfuscated blob — it is assigned to `cfg.gemini_api_key`, used only by the archived code in `unused.py`, and should not be hardcoded elsewhere.
 
 ---
 
-## Narasi (AI Caption) System
+## Narasi (Caption) System
 
-`narasi.py` uses the Google Gemini API to generate Indonesian-language map captions. Key functions:
+`narasi.py` builds the Indonesian-language narration from templates, so every name and number comes from the point counts. Key functions:
 
-- `get_analysis(plot_data)` — province/district level percentage analysis
-- `get_full_narration(plot_data)` — full narrative text for the map
-- `get_visual_interpretation(plot_data)` — visual analysis paragraph
+- `get_analysis(plot_data)` — the narration paragraph (province shares, kabupaten per category, verification metrics)
+- `get_full_narration(plot_data)` — the text used in the Word report
 - `build_table_data(plot_data)` — structured data for Word tables
 
-Gemini calls use exponential backoff retry logic. The API key comes from `cfg.gemini_api_key`.
+The former Gemini narration is archived in `unused.py`: its check could miss a dropped kabupaten ("Sorong" passed when "Sorong Selatan" was present). `Main.get_visual_interpretation` still loads from there.
 
 ---
 
@@ -344,20 +347,25 @@ openpyxl >= 3.0.0      # Excel file I/O
 pyarrow >= 10.0.0      # Feather file I/O
 docxtpl >= 0.16.0      # Word template rendering
 python-docx >= 0.8.11  # Word document model
+requests               # Execution log (GitHub API)
 
 [project.optional-dependencies]
-dev = ["pytest >= 7.0.0"]
+dev = ["pytest >= 7.0.0", "ipython", "build", "setuptools"]
 ```
 
 ---
 
 ## Testing
 
-`tests/test_narasi_word.py` covers `count_points`, the narration/table grouping, Gemini output checks (stubbed) and Word table merging: `python -m pytest tests`. `test_interp.py` covers the PCHIP interpolation (scipy match, bounds, nearest for codes); `test_perf_helpers.py` and `test_fallbacks.py` cover the rendering speed-ups: the cached clips, the HGT crop, and each old-library fallback matching the fast path. Map rendering is still validated through the `execution_log.csv` history and manual notebook runs.
+`tests/test_narasi_word.py` covers `count_points`, the narration/table grouping, and Word table merging: `python -m pytest tests`. `test_reliability.py` covers failed logging and CSV formats; `test_interp.py` covers the PCHIP interpolation (scipy match, bounds, nearest for codes); `test_perf_helpers.py` and `test_fallbacks.py` cover the rendering speed-ups: the cached clips, the HGT crop, and each old-library fallback matching the fast path. Map rendering is still validated through the `execution_log.csv` history and manual notebook runs.
 
 Category bins, labels and range text live in one place, `utils.CATEGORY_SCHEMES`; `count_points`, `narasi.py` and the Word table all read it.
 
-When adding tests, place them in a `tests/` directory. Use `pytest` as the test runner. Test data should mock `cfg` settings and stub out Gemini/GitHub API calls.
+Rain colours and levels live in one place too, `CH_*` / `SH_*` at the top of `processors.py`; `CH_COLORS` are the exact legend colours of the templates.
+
+**GitHub Actions** (`.github/workflows/tests.yml`) runs on every pull request and on pushes to `main`, except log-only commits: a clean install that imports every module, then the tests on Linux. Tests that need the local data files skip there, so run the full suite locally before a pull request.
+
+When adding tests, place them in a `tests/` directory. Use `pytest` as the test runner. Test data should mock `cfg` settings and stub out GitHub API calls.
 
 ---
 
@@ -386,7 +394,7 @@ pip install -e .
 
 1. **`cfg.png_only = True`** disables `cfg.hgt` automatically, skips template overlay, and skips Word generation.
 
-2. **Probabilistik maps** return a nested dict with 6 sub-maps (`result_b50` through `result_a150`). The `overlay_image()` and `_export_csv()` functions handle this case differently from other map types.
+2. **Probabilistik maps** are drawn at 100 dpi for the template (each shrinks to 854x777 px) and 200 dpi for PNG-only. They return a nested dict with 6 sub-maps (`result_b50` through `result_a150`). The `overlay_image()` and `_export_csv()` functions handle this case differently from other map types.
 
 3. **Region name in `cfg.wilayah`** can be a comma-separated list of provinces and/or districts. Fuzzy matching handles minor name variants. Use exact or near-exact Indonesian geographic names.
 

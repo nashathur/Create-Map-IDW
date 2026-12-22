@@ -17,7 +17,6 @@ from contextlib import contextmanager
 from importlib.resources import as_file, files
 from typing import NamedTuple
 
-import numpy as np
 import pandas as pd
 import geopandas as gpd
 import rasterio
@@ -215,7 +214,7 @@ def package_font():
 # static._grey_cache                      grey file                     never (process lifetime)
 # static._hgt_cache (+ its 'range')       hgt_v2.tif                     never (process lifetime)
 # map_creation._grid_cache                shp_main.total_bounds         clear_spatial_cache()
-# utils._df_prakiraan/_analisis_cache     none (the uploaded file)      clear_data_cache(), at
+# utils._data_cache                       prakiraan / analisis          clear_data_cache(), at
 #                                                                        the start of execute()
 #                                                                        except for HTH maps
 _basemap_cache = {}

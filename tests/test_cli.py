@@ -353,9 +353,7 @@ import Main.cli as cli
 import Main.run as run
 import Main.static as static
 import Main.logger as logger
-import Main.narasi as narasi
 logger.log_execution = lambda *a, **k: None
-narasi._gemini_client = lambda: (_ for _ in ()).throw(RuntimeError("offline Gemini stub"))
 static.resolve_region = lambda *a, **k: object()
 def create_map(entry, paths, provinsi, kabupaten, out_dir, taken=()):
     print("package status on stdout")

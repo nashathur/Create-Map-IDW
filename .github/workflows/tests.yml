@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: [execution_log.csv]   # every map run commits one log line to main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"   # as on Colab
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # As staff install it: no test tools, so a missing dependency fails here.
+      - name: Clean install, every module imports
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install --quiet .
+          cd "$RUNNER_TEMP"
+          clean/bin/python -c "import importlib, pkgutil, Main; [importlib.import_module('Main.' + m.name) for m in pkgutil.iter_modules(Main.__path__)]"
+          clean/bin/create_map --list-regions > /dev/null
+
+      # Tests that need the local data files skip themselves; -rs lists them.
+      - name: Tests
+        run: |
+          pip install --quiet -e ".[dev]"
+          python -m pytest -q -rs

@@ -253,17 +253,6 @@ def arrange_word(map_data):
         return output_path
 
     except Exception as e:
-        try:
-            from google.genai.errors import ServerError
-            if isinstance(e, ServerError):
-                print(
-                    "Error generating Word document: Gemini API unavailable "
-                    "after retries. Try again in a few minutes."
-                )
-                _print_fallback(title1, title2, analysis, table_data)
-                return None
-        except ImportError:
-            pass
         print(f"Error generating Word document: {e}")
         _print_fallback(title1, title2, analysis, table_data)
         return None
