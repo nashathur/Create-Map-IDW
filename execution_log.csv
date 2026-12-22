@@ -1564,3 +1564,4 @@ timestamp,jenis_peta,tipe_peta,skala_peta,wilayah,year,month,dasarian,year_ver,m
 2026-12-22T00:07:58.335227,Prakiraan,Curah Hujan,Bulanan,provinsi: Papua Barat,2026,12,,2026,12,2,False,True,peta_20261222_000757_PCH_2026.12_ver_2026.12.png,10.99
 2026-12-22T00:34:12.412317,Prakiraan,Curah Hujan,Bulanan,Papua Barat,2027,1,1,2026,12,1,False,False,peta_20261222_003412_PCH_2027.01_ver_2026.12.png,9.96
 2026-12-22T00:35:40.825001,Prakiraan,Curah Hujan,Bulanan,Papua Barat,2027,2,1,2026,12,1,False,False,peta_20261222_003540_PCH_2027.02_ver_2026.12.png,6.27
+2026-12-22T00:37:07.096890,Prakiraan,Curah Hujan,Bulanan,Papua Barat,2027,3,1,2026,12,1,False,False,peta_20261222_003706_PCH_2027.03_ver_2026.12.png,5.65
